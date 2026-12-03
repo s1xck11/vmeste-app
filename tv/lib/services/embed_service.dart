@@ -9,7 +9,6 @@
 //  - позиция/Z-order применяются ТОЛЬКО при реальном изменении (без таймеров);
 //  - фокус через SetFocus + AttachThreadInput, без SetForegroundWindow-churn.
 
-import 'dart:async';
 import 'dart:ffi';
 import 'dart:io';
 
@@ -45,6 +44,7 @@ final class _WndClassEx extends Struct {
 final class _Win {
   static DynamicLibrary? u;
   static DynamicLibrary? k;
+
   static int Function(Pointer<Utf16>, Pointer<Utf16>)? findWindow;
   static int Function(int, int, Pointer<Utf16>, Pointer<Utf16>)? findWindowEx;
   static int Function(Pointer<NativeFunction<Int32 Function(IntPtr, IntPtr)>>, int)? enumWindows;
@@ -59,12 +59,13 @@ final class _Win {
   static int Function(int, int)? showWindow;
   static int Function(int, int, int, int)? postMessage;
   static int Function(int)? setFocus;
-  static int Function(int)? getForeground;
+  static int Function()? getForeground;
   static int Function(int, int)? getWindow;
   static int Function(int, int, int)? attachInput;
   static int Function()? currentTid;
   static int Function(Pointer<_WndClassEx>)? registerClass;
-  static int Function(int, Pointer<Utf16>, Pointer<Utf16>, int, int, int, int, int, int, int, int, int)? createWindow;
+  static int Function(int, Pointer<Utf16>, Pointer<Utf16>, int, int, int, int,
+      int, int, int, int, int)? createWindow;
   static int Function(Pointer<Utf16>)? getModule;
   static int Function(int)? destroyWindow;
   static Pointer<NativeFunction<_WndProcNative>>? defProc;
@@ -74,62 +75,111 @@ final class _Win {
     try {
       u = DynamicLibrary.open('user32.dll');
       k = DynamicLibrary.open('kernel32.dll');
+
       findWindow = u!.lookupFunction<
           IntPtr Function(Pointer<Utf16>, Pointer<Utf16>),
           int Function(Pointer<Utf16>, Pointer<Utf16>)>('FindWindowW');
+
       findWindowEx = u!.lookupFunction<
           IntPtr Function(IntPtr, IntPtr, Pointer<Utf16>, Pointer<Utf16>),
           int Function(int, int, Pointer<Utf16>, Pointer<Utf16>)>('FindWindowExW');
+
       enumWindows = u!.lookupFunction<
           Int32 Function(Pointer<NativeFunction<Int32 Function(IntPtr, IntPtr)>>, IntPtr),
           int Function(Pointer<NativeFunction<Int32 Function(IntPtr, IntPtr)>>, int)>('EnumWindows');
-      threadPid = u!.lookupFunction<Uint32 Function(IntPtr, Pointer<Uint32>),
+
+      threadPid = u!.lookupFunction<
+          Uint32 Function(IntPtr, Pointer<Uint32>),
           int Function(int, Pointer<Uint32>)>('GetWindowThreadProcessId');
-      isVisible = u!.lookupFunction<Int32 Function(IntPtr), int Function(int)>('IsWindowVisible');
-      setParent = u!.lookupFunction<IntPtr Function(IntPtr, IntPtr), int Function(int, int)>('SetParent');
+
+      isVisible = u!.lookupFunction<
+          Int32 Function(IntPtr),
+          int Function(int)>('IsWindowVisible');
+
+      setParent = u!.lookupFunction<
+          IntPtr Function(IntPtr, IntPtr),
+          int Function(int, int)>('SetParent');
+
       moveWindow = u!.lookupFunction<
           Int32 Function(IntPtr, Int32, Int32, Int32, Int32, Int32),
           int Function(int, int, int, int, int, int)>('MoveWindow');
-      getLong = u!.lookupFunction<IntPtr Function(IntPtr, Int32), int Function(int, int)>('GetWindowLongPtrW');
-      setLong = u!.lookupFunction<IntPtr Function(IntPtr, Int32, IntPtr), int Function(int, int, int)>('SetWindowLongPtrW');
-      setClassLong = u!.lookupFunction<IntPtr Function(IntPtr, Int32, IntPtr),
+
+      getLong = u!.lookupFunction<
+          IntPtr Function(IntPtr, Int32),
+          int Function(int, int)>('GetWindowLongPtrW');
+
+      setLong = u!.lookupFunction<
+          IntPtr Function(IntPtr, Int32, IntPtr),
+          int Function(int, int, int)>('SetWindowLongPtrW');
+
+      setClassLong = u!.lookupFunction<
+          IntPtr Function(IntPtr, Int32, IntPtr),
           int Function(int, int, int)>('SetClassLongPtrW');
+
       setPos = u!.lookupFunction<
           Int32 Function(IntPtr, IntPtr, Int32, Int32, Int32, Int32, Uint32),
           int Function(int, int, int, int, int, int, int)>('SetWindowPos');
-      showWindow = u!.lookupFunction<Int32 Function(IntPtr, Int32), int Function(int, int)>('ShowWindow');
+
+      showWindow = u!.lookupFunction<
+          Int32 Function(IntPtr, Int32),
+          int Function(int, int)>('ShowWindow');
+
       postMessage = u!.lookupFunction<
           Int32 Function(IntPtr, Uint32, IntPtr, IntPtr),
           int Function(int, int, int, int)>('PostMessageW');
-      setFocus = u!.lookupFunction<IntPtr Function(IntPtr), int Function(int)>('SetFocus');
-      getForeground = u!.lookupFunction<IntPtr Function(), int Function()>('GetForegroundWindow');
-      getWindow = u!.lookupFunction<IntPtr Function(IntPtr, Uint32), int Function(int, int)>('GetWindow');
-      attachInput = u!.lookupFunction<Int32 Function(Uint32, Uint32, Int32),
+
+      setFocus = u!.lookupFunction<
+          IntPtr Function(IntPtr),
+          int Function(int)>('SetFocus');
+
+      getForeground = u!.lookupFunction<
+          IntPtr Function(),
+          int Function()>('GetForegroundWindow');
+
+      getWindow = u!.lookupFunction<
+          IntPtr Function(IntPtr, Uint32),
+          int Function(int, int)>('GetWindow');
+
+      attachInput = u!.lookupFunction<
+          Int32 Function(Uint32, Uint32, Int32),
           int Function(int, int, int)>('AttachThreadInput');
-      currentTid = k!.lookupFunction<Uint32 Function(), int Function()>('GetCurrentThreadId');
-      registerClass = u!.lookupFunction<Uint16 Function(Pointer<_WndClassEx>),
+
+      currentTid = k!.lookupFunction<
+          Uint32 Function(),
+          int Function()>('GetCurrentThreadId');
+
+      registerClass = u!.lookupFunction<
+          Uint16 Function(Pointer<_WndClassEx>),
           int Function(Pointer<_WndClassEx>)>('RegisterClassExW');
+
       createWindow = u!.lookupFunction<
-          IntPtr Function(Uint32, Pointer<Utf16>, Pointer<Utf16>, Uint32, Int32, Int32,
-              Int32, Int32, IntPtr, IntPtr, IntPtr, IntPtr),
-          int Function(int, Pointer<Utf16>, Pointer<Utf16>, int, int, int, int, int, int,
-              int, int, int)>('CreateWindowExW');
-      getModule = k!.lookupFunction<IntPtr Function(Pointer<Utf16>),
+          IntPtr Function(Uint32, Pointer<Utf16>, Pointer<Utf16>, Uint32, Int32,
+              Int32, Int32, Int32, IntPtr, IntPtr, IntPtr, IntPtr),
+          int Function(int, Pointer<Utf16>, Pointer<Utf16>, int, int, int, int,
+              int, int, int, int, int)>('CreateWindowExW');
+
+      getModule = k!.lookupFunction<
+          IntPtr Function(Pointer<Utf16>),
           int Function(Pointer<Utf16>)>('GetModuleHandleW');
-      destroyWindow = u!.lookupFunction<Int32 Function(IntPtr), int Function(int)>('DestroyWindow');
+
+      destroyWindow = u!.lookupFunction<
+          Int32 Function(IntPtr),
+          int Function(int)>('DestroyWindow');
+
       defProc = u!.lookup<NativeFunction<_WndProcNative>>('DefWindowProcW');
     } catch (_) {}
   }
 }
 
+/// -1 = все видимые top-level; иначе фильтр по PID.
 int _enumPid = -1;
 final List<int> _enumHits = [];
 
 int _enumProc(int hwnd, int lp) {
   if ((_Win.isVisible?.call(hwnd) ?? 0) == 0) return 1;
-  if ((_Win.getWindow?.call(hwnd, 4) ?? 0) != 0) return 1;
+  if ((_Win.getWindow?.call(hwnd, 4) ?? 0) != 0) return 1; // owned
   final ex = _Win.getLong?.call(hwnd, -20) ?? 0;
-  if ((ex & 0x00000080) != 0) return 1;
+  if ((ex & 0x00000080) != 0) return 1; // WS_EX_TOOLWINDOW
   if (_enumPid == -1) {
     _enumHits.add(hwnd);
     return 1;
@@ -217,16 +267,17 @@ class EmbedService {
   }
 
   int _createHost(int main) {
+    final hInstance = _Win.getModule!(nullptr);
     if (!_classRegistered) {
       final name = 'VMESTE_TV_EMBED_HOST'.toNativeUtf16();
       final wc = calloc<_WndClassEx>();
       wc.ref.cbSize = sizeOf<_WndClassEx>();
       wc.ref.style = 0;
       wc.ref.lpfnWndProc = _Win.defProc!;
-      wc.ref.hInstance = _Win.getModule!(nullptr);
-      wc.ref.hbrBackground = 0; // null brush: no black erase
+      wc.ref.hInstance = hInstance;
+      wc.ref.hbrBackground = 0; // null brush: без чёрной заливки фона
       wc.ref.lpszClassName = name;
-      _Win.registerClass!(wc);
+      _Win.registerClass!(wc); // 0 если класс уже есть — не страшно
       calloc.free(wc);
       calloc.free(name);
       _classRegistered = true;
@@ -240,13 +291,15 @@ class EmbedService {
       0, 0, 10, 10,
       main,
       0,
-      _Win.getModule!(nullptr),
+      hInstance,
       0,
     );
     calloc.free(name);
     return h;
   }
 
+  /// Запускает exe и встраивает его окно. null — успех, иначе текст ошибки
+  /// (программа уже запущена обычным окном как откат).
   Future<String?> embed(String path, String title) async {
     _Win.init();
     if (!available) return 'Встраивание недоступно (user32 не открылся)';
@@ -281,7 +334,9 @@ class EmbedService {
         break;
       }
       final now = _runEnum(-1);
-      final fresh = now.where((h) => !before.contains(h) && h != _main && h != _view).toList();
+      final fresh = now
+          .where((h) => !before.contains(h) && h != _main && h != _view)
+          .toList();
       if (fresh.isNotEmpty) {
         _child = fresh.first;
         strategy = 'new-window';
@@ -301,9 +356,11 @@ class EmbedService {
     _host = _createHost(_main);
     if (_host == 0) return 'Не удалось создать хост-окно';
     if (_view != 0) {
-      _Win.setPos!(_view, _hwndBottom, 0, 0, 0, 0, _swpNoMove | _swpNoSize | _swpNoActivate);
+      _Win.setPos!(_view, _hwndBottom, 0, 0, 0, 0,
+          _swpNoMove | _swpNoSize | _swpNoActivate);
     }
-    _Win.setPos!(_host, _hwndTop, 0, 0, 0, 0, _swpNoMove | _swpNoSize | _swpNoActivate);
+    _Win.setPos!(_host, _hwndTop, 0, 0, 0, 0,
+        _swpNoMove | _swpNoSize | _swpNoActivate);
 
     _Win.showWindow!(_child, _swRestore);
     _oldStyle = _Win.getLong!(_child, _gwlStyle);
@@ -330,14 +387,15 @@ class EmbedService {
 
   void setRect(int x, int y, int w, int h) {
     if (_child == 0 || _host == 0) return;
-    if (x == _lx && y == _ly && w == _lw && h == _lh) return; // no churn
+    if (x == _lx && y == _ly && w == _lw && h == _lh) return; // без churn
     _lx = x;
     _ly = y;
     _lw = w;
     _lh = h;
     _Win.moveWindow!(_host, x, y, w, h, 1);
     _Win.moveWindow!(_child, 0, 0, w, h, 1);
-    _Win.setPos!(_host, _hwndTop, 0, 0, 0, 0, _swpNoMove | _swpNoSize | _swpNoActivate | _swpShow);
+    _Win.setPos!(_host, _hwndTop, 0, 0, 0, 0,
+        _swpNoMove | _swpNoSize | _swpNoActivate | _swpShow);
   }
 
   void setFull(bool v, int x, int y, int w, int h) {
@@ -347,6 +405,7 @@ class EmbedService {
 
   bool get isFull => _full;
 
+  /// Фокус встроенному окну (для WIN-клавы), без activation-churn.
   void focusChild() {
     if (_child == 0) return;
     if (!_attached && _childTid != 0) {
@@ -372,10 +431,12 @@ class EmbedService {
       _host = 0;
     }
     if (_view != 0) {
-      _Win.setPos!(_view, _hwndTop, 0, 0, 0, 0, _swpNoMove | _swpNoSize | _swpNoActivate);
+      _Win.setPos!(_view, _hwndTop, 0, 0, 0, 0,
+          _swpNoMove | _swpNoSize | _swpNoActivate);
     }
   }
 
+  /// Открепить: окно становится обычным, программа продолжает жить.
   void detach() {
     if (_child == 0) return;
     _teardownInput();
@@ -384,12 +445,14 @@ class EmbedService {
     _child = 0;
     _Win.setParent!(c, 0);
     _Win.setLong!(c, _gwlStyle, old);
-    _Win.setPos!(c, _hwndTop, 0, 0, 0, 0, _swpNoMove | _swpNoSize | _swpFrame | _swpShow);
+    _Win.setPos!(c, _hwndTop, 0, 0, 0, 0,
+        _swpNoMove | _swpNoSize | _swpFrame | _swpShow);
     _Win.showWindow!(c, _swRestore);
     _destroyHost();
     active.value = false;
   }
 
+  /// Закрыть программу вежливо (WM_CLOSE) и убрать хост.
   void closeApp() {
     if (_child == 0) return;
     _teardownInput();
