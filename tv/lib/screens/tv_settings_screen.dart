@@ -1,6 +1,6 @@
 // tv/lib/screens/tv_settings_screen.dart
 //
-// Настройки: плитки, погода, обои, звук/управление, амбиент,
+// Настройки: плитки, погода, обои, звук, геймпад, амбиент,
 // обновление, группа, система.
 
 import 'dart:io';
@@ -11,6 +11,7 @@ import 'package:window_manager/window_manager.dart';
 
 import '../main.dart' show sync, tiles, showExitDialog;
 import '../services/ambient_service.dart';
+import '../services/gamepad_service.dart';
 import '../services/hints_service.dart';
 import '../services/input_service.dart';
 import '../services/sound_service.dart';
@@ -45,6 +46,7 @@ class _TvSettingsScreenState extends State<TvSettingsScreen> {
     _autostart = File(_startupBat).existsSync();
     HintsService.instance.base([
       'Крестовина — выбор, A — изменить',
+      'LB / RB — прыжок по секциям',
       'B — назад на главный',
     ]);
   }
@@ -89,8 +91,6 @@ class _TvSettingsScreenState extends State<TvSettingsScreen> {
     }
     if (mounted) setState(() => _cityBusy = false);
   }
-
-  // ---------- редактор плитки ----------
 
   Future<void> _editor(TvTile? t) async {
     final titleC = TextEditingController(text: t?.title ?? '');
@@ -138,8 +138,7 @@ class _TvSettingsScreenState extends State<TvSettingsScreen> {
                     const SizedBox(height: 10),
                     Text(
                       'Окно программы встроится под панель лаунчера. '
-                      'Админские программы и exclusive-fullscreen игры могут не встроиться — '
-                      'тогда запустятся обычным окном.',
+                      'Админские программы и exclusive-fullscreen игры могут не встроиться.',
                       style: TvText.caption.copyWith(color: TvColors.textFaint),
                     ),
                   ],
@@ -284,7 +283,7 @@ class _TvSettingsScreenState extends State<TvSettingsScreen> {
             onTap: () => onChanged((value - step).clamp(min, max).toDouble()),
           ),
           SizedBox(
-            width: 84,
+            width: 92,
             child: Text(
               fmt == null ? value.toStringAsFixed(2) : fmt(value),
               textAlign: TextAlign.center,
@@ -307,6 +306,7 @@ class _TvSettingsScreenState extends State<TvSettingsScreen> {
     final weather = WeatherService.instance;
     final amb = AmbientService.instance;
     final upd = UpdateService.instance;
+    final pad = GamepadService.instance;
     return Scaffold(
       body: Padding(
         padding: const EdgeInsets.fromLTRB(TvSpace.screenH, 20, TvSpace.screenH, 0),
@@ -483,6 +483,103 @@ class _TvSettingsScreenState extends State<TvSettingsScreen> {
                   ),
                   const SizedBox(height: 32),
 
+                  const TvSectionTitle('Геймпад'),
+                  AnimatedBuilder(
+                    animation: pad,
+                    builder: (_, __) => Container(
+                      padding: const EdgeInsets.all(18),
+                      decoration: TvDecor.card(radius: 14),
+                      child: Column(
+                        children: [
+                          Row(
+                            children: [
+                              Icon(
+                                Icons.gamepad_rounded,
+                                size: 24,
+                                color: pad.connected.value
+                                    ? TvColors.success
+                                    : TvColors.textFaint,
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  pad.connected.value
+                                      ? 'Геймпад подключён'
+                                      : 'Геймпад не подключён',
+                                  style: TvText.body,
+                                ),
+                              ),
+                              TvDialogButton(
+                                label: 'Тест вибрации',
+                                onTap: () => pad.rumble(
+                                    left: 0.6, right: 0.6, ms: 220),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 12),
+                          _stepper(
+                            label: 'Скорость курсора',
+                            value: pad.cursorSpeed,
+                            min: 0.4,
+                            max: 3,
+                            step: 0.2,
+                            fmt: (v) => '×${v.toStringAsFixed(1)}',
+                            onChanged: pad.setCursorSpeed,
+                          ),
+                          _stepper(
+                            label: 'Ускорение курсора',
+                            value: pad.cursorAccel,
+                            min: 0,
+                            max: 2,
+                            step: 0.25,
+                            fmt: (v) => v == 0 ? 'линейно' : '×${v.toStringAsFixed(2)}',
+                            onChanged: pad.setCursorAccel,
+                          ),
+                          _stepper(
+                            label: 'Скорость скролла',
+                            value: pad.scrollSpeed,
+                            min: 0.4,
+                            max: 3,
+                            step: 0.2,
+                            fmt: (v) => '×${v.toStringAsFixed(1)}',
+                            onChanged: pad.setScrollSpeed,
+                          ),
+                          _stepper(
+                            label: 'Мёртвая зона стиков',
+                            value: pad.deadzone,
+                            min: 0.05,
+                            max: 0.4,
+                            step: 0.05,
+                            fmt: (v) => '${(v * 100).round()}%',
+                            onChanged: pad.setDeadzone,
+                          ),
+                          SwitchListTile(
+                            value: pad.invertScroll,
+                            onChanged: pad.setInvertScroll,
+                            activeColor: TvColors.accent,
+                            contentPadding: EdgeInsets.zero,
+                            title: Text('Инвертировать скролл', style: TvText.body),
+                          ),
+                          SwitchListTile(
+                            value: pad.vibration,
+                            onChanged: pad.setVibration,
+                            activeColor: TvColors.accent,
+                            contentPadding: EdgeInsets.zero,
+                            title: Text('Вибрация геймпада', style: TvText.body),
+                            subtitle: Text('Отклик на выбор, назад и ошибки', style: TvText.caption),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            'R3 — режим курсора • RT — турбо • LT — точный режим • '
+                            'LB/RB — секции • держи Start — питание',
+                            style: TvText.caption.copyWith(color: TvColors.textFaint),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 32),
+
                   const TvSectionTitle('Амбиент'),
                   AnimatedBuilder(
                     animation: amb,
@@ -565,7 +662,7 @@ class _TvSettingsScreenState extends State<TvSettingsScreen> {
                             onChanged: snd.setVolume,
                           ),
                           _stepper(
-                            label: 'Скорость курсора геймпада',
+                            label: 'Скорость курсора (базовая)',
                             value: InputService.instance.sensitivity,
                             min: 0.5,
                             max: 3,
@@ -731,7 +828,7 @@ class _TvSettingsScreenState extends State<TvSettingsScreen> {
                     ],
                   ),
                   const SizedBox(height: 24),
-                  Text('Вместе ТВ • 1.2 • синк только чтение', style: TvText.caption),
+                  Text('Вместе ТВ • 1.3 • синк только чтение', style: TvText.caption),
                   const SizedBox(height: 32),
                 ],
               ),

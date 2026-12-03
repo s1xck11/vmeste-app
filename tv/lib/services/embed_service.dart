@@ -1,13 +1,14 @@
 // tv/lib/services/embed_service.dart
 //
-// Встраивание окна программы без моргания, по правилам Win32:
-//  - создаём СВОЙ пустой HWND-хост (airspace) внутри главного окна лаунчера,
-//    sibling ПОВЕРХ FLUTTERVIEW; программу встраиваем в хост, а не в swapchain
-//    Flutter — поэтому present Flutter не даёт чёрных вспышек;
+// Встраивание окна программы БЕЗ моргания и БЕЗ зависаний:
+//  - airspace: свой пустой HWND-хост внутри главного окна, sibling поверх
+//    FLUTTERVIEW; программа — дочернее окно хоста (не swapchain Flutter);
 //  - SetParent + WS_CHILD, снимаем WS_POPUP/caption/thickframe;
-//  - null background brush (GCLP_HBRBACKGROUND=0) → нет чёрного erase;
-//  - позиция/Z-order применяются ТОЛЬКО при реальном изменении (без таймеров);
-//  - фокус через SetFocus + AttachThreadInput, без SetForegroundWindow-churn.
+//  - null background brush → нет чёрного erase;
+//  - НИКАКОГО AttachThreadInput и cross-process SetFocus (это deadlock);
+//  - все операции в чужое окно — АСИНХРОННЫЕ (SWP_ASYNCWINDOWPOS,
+//    ShowWindowAsync = post, не send) → наш поток не блокируется;
+//  - позиция применяется только при реальном изменении.
 
 import 'dart:ffi';
 import 'dart:io';
@@ -56,13 +57,10 @@ final class _Win {
   static int Function(int, int, int)? setLong;
   static int Function(int, int, int)? setClassLong;
   static int Function(int, int, int, int, int, int, int)? setPos;
-  static int Function(int, int)? showWindow;
+  static int Function(int, int)? showWindowAsync;
   static int Function(int, int, int, int)? postMessage;
-  static int Function(int)? setFocus;
   static int Function()? getForeground;
   static int Function(int, int)? getWindow;
-  static int Function(int, int, int)? attachInput;
-  static int Function()? currentTid;
   static int Function(Pointer<_WndClassEx>)? registerClass;
   static int Function(int, Pointer<Utf16>, Pointer<Utf16>, int, int, int, int,
       int, int, int, int, int)? createWindow;
@@ -120,17 +118,13 @@ final class _Win {
           Int32 Function(IntPtr, IntPtr, Int32, Int32, Int32, Int32, Uint32),
           int Function(int, int, int, int, int, int, int)>('SetWindowPos');
 
-      showWindow = u!.lookupFunction<
+      showWindowAsync = u!.lookupFunction<
           Int32 Function(IntPtr, Int32),
-          int Function(int, int)>('ShowWindow');
+          int Function(int, int)>('ShowWindowAsync');
 
       postMessage = u!.lookupFunction<
           Int32 Function(IntPtr, Uint32, IntPtr, IntPtr),
           int Function(int, int, int, int)>('PostMessageW');
-
-      setFocus = u!.lookupFunction<
-          IntPtr Function(IntPtr),
-          int Function(int)>('SetFocus');
 
       getForeground = u!.lookupFunction<
           IntPtr Function(),
@@ -139,14 +133,6 @@ final class _Win {
       getWindow = u!.lookupFunction<
           IntPtr Function(IntPtr, Uint32),
           int Function(int, int)>('GetWindow');
-
-      attachInput = u!.lookupFunction<
-          Int32 Function(Uint32, Uint32, Int32),
-          int Function(int, int, int)>('AttachThreadInput');
-
-      currentTid = k!.lookupFunction<
-          Uint32 Function(),
-          int Function()>('GetCurrentThreadId');
 
       registerClass = u!.lookupFunction<
           Uint16 Function(Pointer<_WndClassEx>),
@@ -171,15 +157,14 @@ final class _Win {
   }
 }
 
-/// -1 = все видимые top-level; иначе фильтр по PID.
 int _enumPid = -1;
 final List<int> _enumHits = [];
 
 int _enumProc(int hwnd, int lp) {
   if ((_Win.isVisible?.call(hwnd) ?? 0) == 0) return 1;
-  if ((_Win.getWindow?.call(hwnd, 4) ?? 0) != 0) return 1; // owned
+  if ((_Win.getWindow?.call(hwnd, 4) ?? 0) != 0) return 1;
   final ex = _Win.getLong?.call(hwnd, -20) ?? 0;
-  if ((ex & 0x00000080) != 0) return 1; // WS_EX_TOOLWINDOW
+  if ((ex & 0x00000080) != 0) return 1;
   if (_enumPid == -1) {
     _enumHits.add(hwnd);
     return 1;
@@ -218,8 +203,6 @@ class EmbedService {
   int _view = 0;
   int _oldStyle = 0;
   int _pid = 0;
-  int _childTid = 0;
-  bool _attached = false;
   bool _full = false;
   bool _classRegistered = false;
   int _lx = -1, _ly = -1, _lw = -1, _lh = -1;
@@ -238,6 +221,7 @@ class EmbedService {
   static const int _swpNoActivate = 0x0010;
   static const int _swpShow = 0x0040;
   static const int _swpFrame = 0x0020;
+  static const int _swpAsync = 0x4000; // SWP_ASYNCWINDOWPOS: post, не send
   static const int _hwndTop = 0;
   static const int _hwndBottom = 1;
   static const int _swRestore = 9;
@@ -275,9 +259,9 @@ class EmbedService {
       wc.ref.style = 0;
       wc.ref.lpfnWndProc = _Win.defProc!;
       wc.ref.hInstance = hInstance;
-      wc.ref.hbrBackground = 0; // null brush: без чёрной заливки фона
+      wc.ref.hbrBackground = 0;
       wc.ref.lpszClassName = name;
-      _Win.registerClass!(wc); // 0 если класс уже есть — не страшно
+      _Win.registerClass!(wc);
       calloc.free(wc);
       calloc.free(name);
       _classRegistered = true;
@@ -298,8 +282,6 @@ class EmbedService {
     return h;
   }
 
-  /// Запускает exe и встраивает его окно. null — успех, иначе текст ошибки
-  /// (программа уже запущена обычным окном как откат).
   Future<String?> embed(String path, String title) async {
     _Win.init();
     if (!available) return 'Встраивание недоступно (user32 не открылся)';
@@ -352,7 +334,6 @@ class EmbedService {
     debugInfo = 'pid=$_pid main=$_main view=$_view child=$_child strategy=$strategy';
     if (_child == 0) return 'Окно программы не найдено. $debugInfo';
 
-    // Airspace-хост: sibling поверх FLUTTERVIEW, программу — в хост
     _host = _createHost(_main);
     if (_host == 0) return 'Не удалось создать хост-окно';
     if (_view != 0) {
@@ -362,7 +343,7 @@ class EmbedService {
     _Win.setPos!(_host, _hwndTop, 0, 0, 0, 0,
         _swpNoMove | _swpNoSize | _swpNoActivate);
 
-    _Win.showWindow!(_child, _swRestore);
+    _Win.showWindowAsync!(_child, _swRestore);
     _oldStyle = _Win.getLong!(_child, _gwlStyle);
     _Win.setParent!(_child, _host);
     _Win.setLong!(
@@ -371,14 +352,8 @@ class EmbedService {
       (_oldStyle & ~_wsCaption & ~_wsThick & ~_wsPopup) | _wsChild,
     );
     _Win.setClassLong!(_child, _gclpBackground, 0);
+    _Win.showWindowAsync!(_child, _swShow);
 
-    _childTid = _Win.threadPid!(_child, nullptr);
-    final ourTid = _Win.currentTid?.call() ?? 0;
-    if (_childTid != 0 && ourTid != 0) {
-      _attached = (_Win.attachInput?.call(ourTid, _childTid, 1) ?? 0) != 0;
-    }
-
-    _Win.showWindow!(_child, _swShow);
     _lx = _ly = _lw = _lh = -1;
     _full = false;
     active.value = true;
@@ -387,15 +362,18 @@ class EmbedService {
 
   void setRect(int x, int y, int w, int h) {
     if (_child == 0 || _host == 0) return;
-    if (x == _lx && y == _ly && w == _lw && h == _lh) return; // без churn
+    if (x == _lx && y == _ly && w == _lw && h == _lh) return;
     _lx = x;
     _ly = y;
     _lw = w;
     _lh = h;
+    // хост — наш поток: синхронно можно
     _Win.moveWindow!(_host, x, y, w, h, 1);
-    _Win.moveWindow!(_child, 0, 0, w, h, 1);
     _Win.setPos!(_host, _hwndTop, 0, 0, 0, 0,
         _swpNoMove | _swpNoSize | _swpNoActivate | _swpShow);
+    // чужое окно — только асинхронно, чтобы не блокировать наш поток
+    _Win.setPos!(_child, _hwndTop, 0, 0, w, h,
+        _swpAsync | _swpNoActivate | _swpShow);
   }
 
   void setFull(bool v, int x, int y, int w, int h) {
@@ -405,25 +383,9 @@ class EmbedService {
 
   bool get isFull => _full;
 
-  /// Фокус встроенному окну (для WIN-клавы), без activation-churn.
-  void focusChild() {
-    if (_child == 0) return;
-    if (!_attached && _childTid != 0) {
-      final ourTid = _Win.currentTid?.call() ?? 0;
-      if (ourTid != 0) {
-        _attached = (_Win.attachInput?.call(ourTid, _childTid, 1) ?? 0) != 0;
-      }
-    }
-    _Win.setFocus?.call(_child);
-  }
-
-  void _teardownInput() {
-    if (_attached && _childTid != 0) {
-      final ourTid = _Win.currentTid?.call() ?? 0;
-      if (ourTid != 0) _Win.attachInput?.call(ourTid, _childTid, 0);
-    }
-    _attached = false;
-  }
+  /// Фокус приходит естественно кликом по окну программы.
+  /// Cross-process SetFocus/AttachThreadInput намеренно НЕ используем — deadlock.
+  void focusChild() {}
 
   void _destroyHost() {
     if (_host != 0) {
@@ -436,26 +398,22 @@ class EmbedService {
     }
   }
 
-  /// Открепить: окно становится обычным, программа продолжает жить.
   void detach() {
     if (_child == 0) return;
-    _teardownInput();
     final c = _child;
     final old = _oldStyle;
     _child = 0;
     _Win.setParent!(c, 0);
     _Win.setLong!(c, _gwlStyle, old);
     _Win.setPos!(c, _hwndTop, 0, 0, 0, 0,
-        _swpNoMove | _swpNoSize | _swpFrame | _swpShow);
-    _Win.showWindow!(c, _swRestore);
+        _swpAsync | _swpNoMove | _swpNoSize | _swpFrame | _swpShow);
+    _Win.showWindowAsync!(c, _swRestore);
     _destroyHost();
     active.value = false;
   }
 
-  /// Закрыть программу вежливо (WM_CLOSE) и убрать хост.
   void closeApp() {
     if (_child == 0) return;
-    _teardownInput();
     final c = _child;
     final old = _oldStyle;
     _child = 0;

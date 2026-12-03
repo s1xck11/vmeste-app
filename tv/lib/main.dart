@@ -1,8 +1,8 @@
 // tv/lib/main.dart
 //
 // Вместе ТВ — лаунчер для телевизора на Windows.
-// Киоск-fullscreen, синк только чтение из main, геймпад + системный курсор,
-// экранная клава, обои, погода, звуки, подсказки, амбиент, автообновление.
+// Material + DefaultTextStyle над всем стеком убирают «error style»
+// (жёлтое двойное подчёркивание) у текста в оверлеях.
 
 import 'dart:async';
 import 'dart:io';
@@ -60,6 +60,7 @@ Future<void> main() async {
   await WeatherService.instance.init();
   await AmbientService.instance.init();
   await UpdateService.instance.init();
+  await GamepadService.instance.loadSettings();
   GamepadService.instance.init();
 
   await windowManager.ensureInitialized();
@@ -163,15 +164,21 @@ class VmesteTvApp extends StatelessWidget {
               onPointerMove: (_) => AmbientService.instance.bump(),
               onPointerHover: (_) => AmbientService.instance.bump(),
               onPointerSignal: (_) => AmbientService.instance.bump(),
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  child ?? const SizedBox.shrink(),
-                  const TvAmbientOverlay(),
-                  const TvHintsOverlay(),
-                  const TvPointerOverlay(),
-                  const OskOverlay(),
-                ],
+              child: Material(
+                type: MaterialType.transparency,
+                child: DefaultTextStyle(
+                  style: TvText.body,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      child ?? const SizedBox.shrink(),
+                      const TvAmbientOverlay(),
+                      const TvHintsOverlay(),
+                      const TvPointerOverlay(),
+                      const OskOverlay(),
+                    ],
+                  ),
+                ),
               ),
             ),
           ),

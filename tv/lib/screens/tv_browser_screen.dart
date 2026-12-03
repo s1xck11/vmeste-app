@@ -1,8 +1,8 @@
 // tv/lib/screens/tv_browser_screen.dart
 //
-// Edge ВНУТРИ лаунчера (WebView2).
-// Геймпад: LB/RB назад/вперёд, X обновить, левый стик скроллит страницу,
-// R3 — системный курсор (клики в любом месте страницы), Y — клава.
+// Edge внутри лаунчера. Геймпад: LB/RB назад/вперёд, X обновить,
+// левый стик — плавный аналоговый скролл, R3 — системный курсор,
+// Y — клавиатура, печатающая прямо в поле сайта.
 
 import 'dart:async';
 import 'dart:convert';
@@ -43,17 +43,17 @@ class _TvBrowserScreenState extends State<TvBrowserScreen> {
 
   final List<StreamSubscription> _subs = [];
   StreamSubscription<TvPadButton>? _padSub;
-  StreamSubscription<TvStickDir>? _stickSub;
+  Timer? _scrollTimer;
+  int _lastScroll = 0;
 
   @override
   void initState() {
     super.initState();
     HintsService.instance.base([
-      'LB / RB — назад / вперёд',
-      'X — обновить, B — домой',
-      'Левый стик — скролл страницы',
+      'Левый стик — плавный скролл',
+      'LB / RB — назад / вперёд, X — обновить',
       'R3 — курсор и клики',
-      'Y — клавиатура',
+      'Y — клавиатура сайта, B — домой',
     ]);
     _init();
   }
@@ -96,7 +96,12 @@ class _TvBrowserScreenState extends State<TvBrowserScreen> {
       }));
       await c.loadUrl(widget.url);
       _padSub = GamepadService.instance.buttons.listen(_onPad);
-      _stickSub = GamepadService.instance.stick.listen(_onStick);
+      _scrollTimer = Timer.periodic(const Duration(milliseconds: 33), (_) => _scrollTick());
+      OskService.instance.registerWeb(
+        char: (ch) => _c?.executeScript(_jsInsert(ch)),
+        backspace: () => _c?.executeScript(_jsBackspace()),
+        enter: () => _c?.executeScript(_jsEnter()),
+      );
       if (mounted) setState(() {
         _c = c;
         _ready = true;
@@ -108,6 +113,25 @@ class _TvBrowserScreenState extends State<TvBrowserScreen> {
     }
   }
 
+  /// Плавный аналоговый скролл: величина пропорциональна отклонению стика.
+  void _scrollTick() {
+    final c = _c;
+    if (c == null) return;
+    if (InputService.instance.pointerMode.value) return;
+    if (OskService.instance.visible) return;
+    final g = GamepadService.instance;
+    final l = g.leftStick.value;
+    if (l == Offset.zero) return;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    if (now - _lastScroll < 30) return;
+    _lastScroll = now;
+    final dir = g.invertScroll ? -1.0 : 1.0;
+    final dy = (-l.dy * 26 * g.scrollSpeed * dir).round();
+    final dx = (l.dx * 22 * g.scrollSpeed).round();
+    if (dy == 0 && dx == 0) return;
+    c.executeScript('window.scrollBy($dx,$dy)');
+  }
+
   void _onPad(TvPadButton b) {
     final c = _c;
     if (c == null) return;
@@ -115,34 +139,17 @@ class _TvBrowserScreenState extends State<TvBrowserScreen> {
     switch (b) {
       case TvPadButton.lb:
         c.goBack();
+        GamepadService.instance.tap();
         break;
       case TvPadButton.rb:
         c.goForward();
+        GamepadService.instance.tap();
         break;
       case TvPadButton.x:
         c.reload();
+        GamepadService.instance.tap();
         break;
       default:
-        break;
-    }
-  }
-
-  void _onStick(TvStickDir d) {
-    final c = _c;
-    if (c == null) return;
-    if (InputService.instance.pointerMode.value) return;
-    switch (d) {
-      case TvStickDir.up:
-        c.executeScript('window.scrollBy({top:-220,behavior:"smooth"})');
-        break;
-      case TvStickDir.down:
-        c.executeScript('window.scrollBy({top:220,behavior:"smooth"})');
-        break;
-      case TvStickDir.left:
-        c.executeScript('window.scrollBy({left:-220,behavior:"smooth"})');
-        break;
-      case TvStickDir.right:
-        c.executeScript('window.scrollBy({left:220,behavior:"smooth"})');
         break;
     }
   }
@@ -153,18 +160,10 @@ class _TvBrowserScreenState extends State<TvBrowserScreen> {
       s.cancel();
     }
     _padSub?.cancel();
-    _stickSub?.cancel();
-    if (OskService.instance.onChar != null) OskService.instance.hide();
+    _scrollTimer?.cancel();
+    OskService.instance.unregisterWeb();
     _c?.dispose();
     super.dispose();
-  }
-
-  void _oskForWeb() {
-    OskService.instance.show(
-      onChar: (ch) => _c?.executeScript(_jsInsert(ch)),
-      onBackspace: () => _c?.executeScript(_jsBackspace()),
-      onEnter: () => _c?.executeScript(_jsEnter()),
-    );
   }
 
   String _jsInsert(String ch) {
@@ -234,6 +233,7 @@ class _TvBrowserScreenState extends State<TvBrowserScreen> {
     ));
     if (err != null && mounted) {
       SoundService.instance.error();
+      GamepadService.instance.deny();
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           backgroundColor: TvColors.cardHi,
@@ -327,8 +327,8 @@ class _TvBrowserScreenState extends State<TvBrowserScreen> {
           const SizedBox(width: 14),
           TvIconButton(
             icon: Icons.keyboard_rounded,
-            tooltip: 'Экранная клавиатура (Y)',
-            onTap: _oskForWeb,
+            tooltip: 'Клавиатура сайта (Y)',
+            onTap: () => OskService.instance.showForWeb(),
           ),
           const SizedBox(width: 8),
           TvIconButton(

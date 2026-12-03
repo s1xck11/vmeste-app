@@ -1,11 +1,13 @@
 // tv/lib/services/osk_service.dart
 //
-// Экранная клавиатура: печатает в TextField лаунчера, в поле сайта (JS)
-// или СИСТЕМНО в любое активное окно (WIN-режим, SendInput unicode).
+// Экранная клавиатура: TextField лаунчера, поле сайта (JS) или WIN-режим.
+// Браузер регистрирует web-хендлеры, поэтому Y в браузере открывает
+// клавиатуру именно для сайта, а не системную.
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
+import 'embed_service.dart';
 import 'hints_service.dart';
 import 'input_service.dart';
 
@@ -25,7 +27,37 @@ class OskService extends ChangeNotifier {
   VoidCallback? onBackspace;
   VoidCallback? onEnter;
 
+  // Хендлеры активного браузера (живут, пока открыт экран браузера)
+  void Function(String char)? webChar;
+  VoidCallback? webBackspace;
+  VoidCallback? webEnter;
+
+  bool get hasWeb => webChar != null;
   bool get hasTarget => controller != null || onChar != null || systemMode;
+
+  void registerWeb({
+    required void Function(String char) char,
+    required VoidCallback backspace,
+    required VoidCallback enter,
+  }) {
+    webChar = char;
+    webBackspace = backspace;
+    webEnter = enter;
+    notifyListeners();
+  }
+
+  void unregisterWeb() {
+    webChar = null;
+    webBackspace = null;
+    webEnter = null;
+    if (visible && !systemMode && controller == null) hide();
+    notifyListeners();
+  }
+
+  void showForWeb() {
+    if (!hasWeb) return;
+    show(onChar: webChar, onBackspace: webBackspace, onEnter: webEnter);
+  }
 
   void show({
     TextEditingController? controller,
@@ -44,9 +76,10 @@ class OskService extends ChangeNotifier {
     visible = true;
     notifyListeners();
     HintsService.instance.context([
-      'A — нажать клавишу',
-      'B — скрыть клаву',
+      'Крестовина / стик — по клавишам',
+      'A — нажать, B — скрыть',
       'MODE — сайт / Windows',
+      system ? 'WIN печатает в активное окно' : 'САЙТ печатает в поле страницы',
     ]);
   }
 
@@ -65,6 +98,8 @@ class OskService extends ChangeNotifier {
   void toggle() {
     if (visible) {
       hide();
+    } else if (hasWeb) {
+      showForWeb();
     } else if (hasTarget) {
       visible = true;
       notifyListeners();
@@ -87,8 +122,15 @@ class OskService extends ChangeNotifier {
         notifyListeners();
         return;
       case 'mode':
-        systemMode = !systemMode;
         if (systemMode) {
+          systemMode = false;
+          if (hasWeb) {
+            onChar = webChar;
+            onBackspace = webBackspace;
+            onEnter = webEnter;
+          }
+        } else {
+          systemMode = true;
           controller = null;
           onChar = null;
           onBackspace = null;
@@ -104,6 +146,7 @@ class OskService extends ChangeNotifier {
         return;
       case 'enter':
         if (systemMode) {
+          EmbedService.instance.focusChild();
           InputService.instance.tapKey(InputService.vkReturn);
         } else if (controller != null) {
           onSubmit?.call();
@@ -127,6 +170,7 @@ class OskService extends ChangeNotifier {
 
   void _insert(String ch) {
     if (systemMode) {
+      EmbedService.instance.focusChild();
       InputService.instance.unicode(ch);
       return;
     }
@@ -148,6 +192,7 @@ class OskService extends ChangeNotifier {
 
   void _backspace() {
     if (systemMode) {
+      EmbedService.instance.focusChild();
       InputService.instance.tapKey(InputService.vkBack);
       return;
     }
