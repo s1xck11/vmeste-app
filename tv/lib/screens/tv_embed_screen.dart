@@ -3,6 +3,8 @@
 // Экран встроенной программы: наша панель сверху, окно exe ниже.
 // Управление: весь экран / открепить / закрыть программу / назад (B).
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../services/embed_service.dart';
@@ -25,6 +27,7 @@ class _TvEmbedScreenState extends State<TvEmbedScreen> {
   String? _error;
   bool _busy = true;
   bool _full = false;
+  final List<Timer> _relayout = [];
   static const double _chrome = 64;
 
   @override
@@ -32,21 +35,32 @@ class _TvEmbedScreenState extends State<TvEmbedScreen> {
     super.initState();
     HintsService.instance.base([
       'B — назад (открепить)',
-      'Панель сверху: экран / открепить / закрыть',
+      'Панель: экран / открепить / закрыть',
+      'R3 — курсор, Y — клавиатура WIN',
     ]);
     EmbedService.instance.backCallback = _back;
     _start();
   }
 
   Future<void> _start() async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
     final err = await EmbedService.instance.embed(widget.tile.target, widget.tile.title);
     if (!mounted) return;
     setState(() {
       _busy = false;
       _error = err;
     });
-    if (err != null) SoundService.instance.error();
-    _layout();
+    if (err != null) {
+      SoundService.instance.error();
+    } else {
+      _layout();
+      for (final ms in [300, 900, 1800]) {
+        _relayout.add(Timer(Duration(milliseconds: ms), _layout));
+      }
+    }
   }
 
   void _layout() {
@@ -71,6 +85,9 @@ class _TvEmbedScreenState extends State<TvEmbedScreen> {
 
   @override
   void dispose() {
+    for (final t in _relayout) {
+      t.cancel();
+    }
     EmbedService.instance.backCallback = null;
     if (EmbedService.instance.active.value) EmbedService.instance.detach();
     super.dispose();
@@ -155,7 +172,7 @@ class _TvEmbedScreenState extends State<TvEmbedScreen> {
             child: _error != null
                 ? Center(
                     child: SizedBox(
-                      width: 640,
+                      width: 760,
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
@@ -165,12 +182,29 @@ class _TvEmbedScreenState extends State<TvEmbedScreen> {
                           Text(_error!, style: TvText.bodyDim, textAlign: TextAlign.center),
                           const SizedBox(height: 8),
                           Text(
-                            'Программа запущена обычным окном поверх лаунчера.',
+                            EmbedService.instance.debugInfo,
+                            style: TvText.caption.copyWith(color: TvColors.textFaint),
+                            textAlign: TextAlign.center,
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            'Программа запущена обычным окном. Админские окна и '
+                            'exclusive-fullscreen игры не встраиваются.',
                             style: TvText.caption,
                             textAlign: TextAlign.center,
                           ),
                           const SizedBox(height: 24),
-                          TvDialogButton(label: 'Назад', primary: true, onTap: _back),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              TvDialogButton(
+                                label: 'Повторить встраивание',
+                                onTap: _busy ? () {} : _start,
+                              ),
+                              const SizedBox(width: 12),
+                              TvDialogButton(label: 'Назад', primary: true, onTap: _back),
+                            ],
+                          ),
                         ],
                       ),
                     ),
