@@ -1,6 +1,6 @@
 // tv/lib/screens/tv_settings_screen.dart
 //
-// Настройки: плитки, погода, обои, звук, геймпад, амбиент,
+// Настройки: плитки, погода, обои, геймпад, амбиент, звук,
 // обновление, группа, система.
 
 import 'dart:io';
@@ -13,7 +13,6 @@ import '../main.dart' show sync, tiles, showExitDialog;
 import '../services/ambient_service.dart';
 import '../services/gamepad_service.dart';
 import '../services/hints_service.dart';
-import '../services/input_service.dart';
 import '../services/sound_service.dart';
 import '../services/tiles_service.dart';
 import '../services/update_service.dart';
@@ -511,8 +510,7 @@ class _TvSettingsScreenState extends State<TvSettingsScreen> {
                               ),
                               TvDialogButton(
                                 label: 'Тест вибрации',
-                                onTap: () => pad.rumble(
-                                    left: 0.6, right: 0.6, ms: 220),
+                                onTap: () => pad.rumble(left: 0.6, right: 0.6, ms: 220),
                               ),
                             ],
                           ),
@@ -636,7 +634,7 @@ class _TvSettingsScreenState extends State<TvSettingsScreen> {
                   ),
                   const SizedBox(height: 32),
 
-                  const TvSectionTitle('Звук и управление'),
+                  const TvSectionTitle('Звук'),
                   AnimatedBuilder(
                     animation: snd,
                     builder: (_, __) => Container(
@@ -660,19 +658,6 @@ class _TvSettingsScreenState extends State<TvSettingsScreen> {
                             step: 0.1,
                             fmt: (v) => '${(v * 100).round()}%',
                             onChanged: snd.setVolume,
-                          ),
-                          _stepper(
-                            label: 'Скорость курсора (базовая)',
-                            value: InputService.instance.sensitivity,
-                            min: 0.5,
-                            max: 3,
-                            step: 0.25,
-                            fmt: (v) => '×${v.toStringAsFixed(2)}',
-                            onChanged: (v) async {
-                              InputService.instance.sensitivity = v;
-                              await Hive.box('vmeste_tv_prefs').put('pointer_speed', v);
-                              if (mounted) setState(() {});
-                            },
                           ),
                           SwitchListTile(
                             value: HintsService.instance.enabled,
