@@ -7,8 +7,7 @@ on:
 
 jobs:
   build:
-    # НЕ windows-latest: там Server 2025 без Windows 10 SDK,
-    # который нужен Flutter 3.22 → ошибка генератора VS 2019.
+    # НЕ windows-latest: там Server 2025 без Windows 10 SDK для Flutter 3.22
     runs-on: windows-2022
     defaults:
       run:
@@ -17,6 +16,20 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
+
+      # Если запустили с main (где нет tv/) — подтягиваем tv/ из origin/tv,
+      # чтобы working-directory: tv всегда существовал.
+      - name: Ensure tv sources present
+        shell: pwsh
+        working-directory: ${{ github.workspace }}
+        run: |
+          if (-not (Test-Path "tv/pubspec.yaml")) {
+            Write-Host "tv/ missing in this ref - grafting from origin/tv"
+            git fetch origin tv
+            git checkout origin/tv -- tv
+          } else {
+            Write-Host "tv/ present"
+          }
 
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
