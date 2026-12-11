@@ -31,12 +31,13 @@ class AddShiftModal extends StatefulWidget {
 
 class _ExtraComponent {
   String typeId;
-  String mode; // 'hourly' | 'piecework'
+  String mode;
+  bool rateEdited; // НОВОЕ: правил ли ставку руками
   final TextEditingController hoursCtrl = TextEditingController(text: '0');
   final TextEditingController rateCtrl = TextEditingController(text: '0');
   final TextEditingController amountCtrl = TextEditingController(text: '0');
 
-  _ExtraComponent({required this.typeId, this.mode = 'hourly'});
+  _ExtraComponent({required this.typeId, this.mode = 'hourly', this.rateEdited = false});
 
   void dispose() {
     hoursCtrl.dispose();
@@ -48,13 +49,14 @@ class _ExtraComponent {
 class _AddShiftModalState extends State<AddShiftModal> {
   String _partnerId = '';
   String _typeId = '';
-  String _mode = 'hourly'; // НОВОЕ: режим оплаты основной смены
+  String _mode = 'hourly';
+  bool _rateEdited = false; // НОВОЕ
   TimeOfDay _start = const TimeOfDay(hour: 10, minute: 0);
   TimeOfDay _end = const TimeOfDay(hour: 22, minute: 0);
   final _notesCtrl = TextEditingController();
   final _pieceworkCtrl = TextEditingController();
-  final _rateCtrl = TextEditingController(text: '0'); // НОВОЕ: ставка основной смены
-  final List<_ExtraComponent> _extras = []; // НОВОЕ: доп. компоненты дохода
+  final _rateCtrl = TextEditingController(text: '0');
+  final List<_ExtraComponent> _extras = [];
 
   @override
   void initState() {
@@ -94,17 +96,28 @@ class _AddShiftModalState extends State<AddShiftModal> {
         orElse: () => ShiftType(id: _typeId, label: _typeId, hours: 0, color: '#9E9E9E'),
       );
 
+  ShiftType _typeById(String id) => widget.types.firstWhere(
+        (t) => t.id == id,
+        orElse: () => ShiftType(id: id, label: id, hours: 0, color: '#9E9E9E'),
+      );
+
   double get _rate => double.tryParse(_rateCtrl.text.replaceAll(',', '.')) ?? 0;
   double get _piecework => double.tryParse(_pieceworkCtrl.text.replaceAll(',', '.')) ?? 0;
 
-  /// НОВОЕ: предзаполнение ставки из типа смены или партнёра
+  /// Предзаполнение ставки из типа (или партнёра) + сброс флага ручного ввода
   void _prefillRate() {
     final t = _type;
     final fallback = _partner.rate;
     _rateCtrl.text = (t.rate > 0 ? t.rate : fallback).toStringAsFixed(0);
+    _rateEdited = false;
   }
 
-  /// НОВОЕ: итоговая сумма по всем компонентам
+  void _prefillExtraRate(_ExtraComponent e) {
+    final t = _typeById(e.typeId);
+    e.rateCtrl.text = (t.rate > 0 ? t.rate : _partner.rate).toStringAsFixed(0);
+    e.rateEdited = false;
+  }
+
   double get _totalPreview {
     double sum = 0;
     if (_mode == 'piecework') {
@@ -124,7 +137,6 @@ class _AddShiftModalState extends State<AddShiftModal> {
   void _save() {
     final now = DateTime.now().millisecondsSinceEpoch;
 
-    // НОВОЕ: собираем компоненты дохода (основной + дополнительные)
     final components = <ShiftIncomeComponent>[
       ShiftIncomeComponent(
         typeId: _typeId,
@@ -132,6 +144,7 @@ class _AddShiftModalState extends State<AddShiftModal> {
         hours: _mode == 'hourly' ? _hours : 0,
         rate: _mode == 'hourly' ? _rate : 0,
         amount: _mode == 'piecework' ? _piecework : 0,
+        followTypeRate: !_rateEdited, // НОВОЕ
       ),
       ..._extras.map((e) => ShiftIncomeComponent(
             typeId: e.typeId,
@@ -145,6 +158,7 @@ class _AddShiftModalState extends State<AddShiftModal> {
             amount: e.mode == 'piecework'
                 ? (double.tryParse(e.amountCtrl.text.replaceAll(',', '.')) ?? 0)
                 : 0,
+            followTypeRate: !e.rateEdited, // НОВОЕ
           )),
     ];
 
@@ -162,7 +176,7 @@ class _AddShiftModalState extends State<AddShiftModal> {
       location: '',
       importedFrom: '',
       notification: 60,
-      components: components, // НОВОЕ
+      components: components,
       createdAt: now,
       updatedAt: now,
     );
@@ -214,10 +228,7 @@ class _AddShiftModalState extends State<AddShiftModal> {
               Center(
                 child: Container(
                   width: 40, height: 4,
-                  decoration: BoxDecoration(
-                    color: cs.outline,
-                    borderRadius: BorderRadius.circular(2),
-                  ),
+                  decoration: BoxDecoration(color: cs.outline, borderRadius: BorderRadius.circular(2)),
                 ),
               ),
               const SizedBox(height: 16),
@@ -242,18 +253,12 @@ class _AddShiftModalState extends State<AddShiftModal> {
                   return Container(
                     margin: const EdgeInsets.only(bottom: 8),
                     padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: cs.surfaceVariant,
-                      borderRadius: BorderRadius.circular(12),
-                    ),
+                    decoration: BoxDecoration(color: cs.surfaceVariant, borderRadius: BorderRadius.circular(12)),
                     child: Row(
                       children: [
                         Container(
                           width: 12, height: 12,
-                          decoration: BoxDecoration(
-                            color: _parseColor(t.color),
-                            shape: BoxShape.circle,
-                          ),
+                          decoration: BoxDecoration(color: _parseColor(t.color), shape: BoxShape.circle),
                         ),
                         const SizedBox(width: 10),
                         Expanded(
@@ -268,6 +273,7 @@ class _AddShiftModalState extends State<AddShiftModal> {
                           ),
                         ),
                         IconButton(
+                          tooltip: 'Удалить смену',
                           onPressed: () {
                             widget.onDelete(s.id);
                             Navigator.pop(context);
@@ -285,6 +291,7 @@ class _AddShiftModalState extends State<AddShiftModal> {
               const SizedBox(height: 8),
               Wrap(
                 spacing: 8,
+                runSpacing: 8,
                 children: widget.partners.map((p) {
                   final sel = p.id == _partnerId;
                   return GestureDetector(
@@ -292,9 +299,12 @@ class _AddShiftModalState extends State<AddShiftModal> {
                       _partnerId = p.id;
                       _mode = p.payType == 'piecework' ? 'piecework' : 'hourly';
                       _prefillRate();
+                      for (final e in _extras) {
+                        _prefillExtraRate(e);
+                      }
                     }),
                     child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                       decoration: BoxDecoration(
                         color: sel ? cs.primaryContainer : cs.surfaceVariant,
                         borderRadius: BorderRadius.circular(20),
@@ -324,7 +334,7 @@ class _AddShiftModalState extends State<AddShiftModal> {
                       _prefillRate();
                     }),
                     child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                       decoration: BoxDecoration(
                         color: sel ? cs.primaryContainer : cs.surfaceVariant,
                         borderRadius: BorderRadius.circular(20),
@@ -335,10 +345,7 @@ class _AddShiftModalState extends State<AddShiftModal> {
                         children: [
                           Container(
                             width: 10, height: 10,
-                            decoration: BoxDecoration(
-                              color: _parseColor(t.color),
-                              shape: BoxShape.circle,
-                            ),
+                            decoration: BoxDecoration(color: _parseColor(t.color), shape: BoxShape.circle),
                           ),
                           const SizedBox(width: 6),
                           Text(t.label,
@@ -354,7 +361,6 @@ class _AddShiftModalState extends State<AddShiftModal> {
                 }).toList(),
               ),
               const SizedBox(height: 8),
-              // НОВОЕ: подсказка по типу смены (часы и ставка по умолчанию)
               Text(
                 'По умолчанию: ${_type.hours.toStringAsFixed(0)}ч · ${_type.rate.toStringAsFixed(0)} ₽/час',
                 style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant),
@@ -385,10 +391,7 @@ class _AddShiftModalState extends State<AddShiftModal> {
               const SizedBox(height: 8),
               Container(
                 padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: cs.primaryContainer,
-                  borderRadius: BorderRadius.circular(12),
-                ),
+                decoration: BoxDecoration(color: cs.primaryContainer, borderRadius: BorderRadius.circular(12)),
                 child: Row(
                   children: [
                     Icon(Icons.access_time, color: cs.onPrimaryContainer, size: 18),
@@ -400,7 +403,6 @@ class _AddShiftModalState extends State<AddShiftModal> {
               ),
               const SizedBox(height: 16),
 
-              // НОВОЕ: режим оплаты
               _sectionLabel(cs, 'Оплата основной смены'),
               const SizedBox(height: 8),
               Row(
@@ -409,7 +411,7 @@ class _AddShiftModalState extends State<AddShiftModal> {
                     child: GestureDetector(
                       onTap: () => setState(() => _mode = 'hourly'),
                       child: Container(
-                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        padding: const EdgeInsets.symmetric(vertical: 14),
                         decoration: BoxDecoration(
                           color: _mode == 'hourly' ? cs.primaryContainer : cs.surfaceVariant,
                           borderRadius: BorderRadius.circular(14),
@@ -431,7 +433,7 @@ class _AddShiftModalState extends State<AddShiftModal> {
                     child: GestureDetector(
                       onTap: () => setState(() => _mode = 'piecework'),
                       child: Container(
-                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        padding: const EdgeInsets.symmetric(vertical: 14),
                         decoration: BoxDecoration(
                           color: _mode == 'piecework' ? cs.primaryContainer : cs.surfaceVariant,
                           borderRadius: BorderRadius.circular(14),
@@ -452,16 +454,38 @@ class _AddShiftModalState extends State<AddShiftModal> {
               ),
               const SizedBox(height: 12),
 
-              if (_mode == 'hourly')
+              if (_mode == 'hourly') ...[
                 TextField(
                   controller: _rateCtrl,
                   keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  onChanged: (_) => setState(() => _rateEdited = true), // НОВОЕ
                   decoration: const InputDecoration(
                     labelText: 'Ставка за час',
                     suffixText: '₽/час',
                   ),
-                )
-              else
+                ),
+                const SizedBox(height: 6),
+                // НОВОЕ: подсказка о режиме ставки
+                Row(
+                  children: [
+                    Icon(_rateEdited ? Icons.lock_outline : Icons.link, size: 14, color: cs.onSurfaceVariant),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        _rateEdited
+                            ? 'Ставка зафиксирована вручную'
+                            : 'Ставка берётся из типа смены и обновляется вместе с ним',
+                        style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant, height: 1.3),
+                      ),
+                    ),
+                    if (_rateEdited)
+                      TextButton(
+                        onPressed: () => setState(_prefillRate),
+                        child: const Text('Вернуть из типа', style: TextStyle(fontSize: 11)),
+                      ),
+                  ],
+                ),
+              ] else
                 TextField(
                   controller: _pieceworkCtrl,
                   keyboardType: const TextInputType.numberWithOptions(decimal: true),
@@ -472,7 +496,6 @@ class _AddShiftModalState extends State<AddShiftModal> {
                 ),
               const SizedBox(height: 16),
 
-              // НОВОЕ: дополнительные компоненты дохода
               _sectionLabel(cs, 'Дополнительный доход'),
               const SizedBox(height: 8),
               ..._extras.asMap().entries.map((entry) {
@@ -495,9 +518,12 @@ class _AddShiftModalState extends State<AddShiftModal> {
                               value: e.typeId,
                               isExpanded: true,
                               items: widget.types
-                                  .map((t) => DropdownMenuItem(value: t.id, child: Text(t.label)))
+                                  .map((t) => DropdownMenuItem(value: t.id, child: Text(t.label, overflow: TextOverflow.ellipsis)))
                                   .toList(),
-                              onChanged: (v) => setState(() => e.typeId = v ?? e.typeId),
+                              onChanged: (v) => setState(() {
+                                e.typeId = v ?? e.typeId;
+                                _prefillExtraRate(e);
+                              }),
                               decoration: const InputDecoration(
                                 labelText: 'Тип',
                                 border: InputBorder.none,
@@ -509,7 +535,7 @@ class _AddShiftModalState extends State<AddShiftModal> {
                           GestureDetector(
                             onTap: () => setState(() => e.mode = e.mode == 'hourly' ? 'piecework' : 'hourly'),
                             child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
                               decoration: BoxDecoration(
                                 color: cs.surface,
                                 borderRadius: BorderRadius.circular(10),
@@ -522,6 +548,7 @@ class _AddShiftModalState extends State<AddShiftModal> {
                             ),
                           ),
                           IconButton(
+                            tooltip: 'Убрать доход',
                             icon: Icon(Icons.close, size: 18, color: cs.error),
                             onPressed: () {
                               setState(() {
@@ -539,6 +566,7 @@ class _AddShiftModalState extends State<AddShiftModal> {
                               child: TextField(
                                 controller: e.hoursCtrl,
                                 keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                                onChanged: (_) => setState(() {}),
                                 decoration: const InputDecoration(labelText: 'Часы', isDense: true),
                               ),
                             ),
@@ -547,6 +575,7 @@ class _AddShiftModalState extends State<AddShiftModal> {
                               child: TextField(
                                 controller: e.rateCtrl,
                                 keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                                onChanged: (_) => setState(() => e.rateEdited = true), // НОВОЕ
                                 decoration: const InputDecoration(labelText: 'Ставка', isDense: true),
                               ),
                             ),
@@ -555,6 +584,7 @@ class _AddShiftModalState extends State<AddShiftModal> {
                               child: TextField(
                                 controller: e.amountCtrl,
                                 keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                                onChanged: (_) => setState(() {}),
                                 decoration: const InputDecoration(labelText: 'Сумма', isDense: true),
                               ),
                             ),
@@ -566,17 +596,15 @@ class _AddShiftModalState extends State<AddShiftModal> {
               }),
               OutlinedButton.icon(
                 onPressed: () => setState(() {
-                  _extras.add(_ExtraComponent(
-                    typeId: _typeId,
-                    mode: 'hourly',
-                  )..rateCtrl.text = _type.rate > 0 ? _type.rate.toStringAsFixed(0) : _partner.rate.toStringAsFixed(0));
+                  final e = _ExtraComponent(typeId: _typeId, mode: 'hourly');
+                  _extras.add(e);
+                  _prefillExtraRate(e);
                 }),
                 icon: const Icon(Icons.add, size: 18),
                 label: const Text('Добавить доход'),
               ),
               const SizedBox(height: 16),
 
-              // НОВОЕ: итоговая превью-сумма
               Container(
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
@@ -592,8 +620,7 @@ class _AddShiftModalState extends State<AddShiftModal> {
                   children: [
                     Icon(Icons.payments_outlined, color: cs.primary, size: 20),
                     const SizedBox(width: 10),
-                    Text('Итого за смену:',
-                        style: TextStyle(fontSize: 13, color: cs.onSurface)),
+                    Text('Итого за смену:', style: TextStyle(fontSize: 13, color: cs.onSurface)),
                     const Spacer(),
                     Text('${_totalPreview.toStringAsFixed(0)} ₽',
                         style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: cs.primary)),
@@ -640,10 +667,7 @@ class _AddShiftModalState extends State<AddShiftModal> {
   Widget _sectionLabel(ColorScheme cs, String text) {
     return Text(
       text.toUpperCase(),
-      style: TextStyle(
-        fontSize: 11, fontWeight: FontWeight.w700,
-        color: cs.onSurfaceVariant, letterSpacing: 0.5,
-      ),
+      style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: cs.onSurfaceVariant, letterSpacing: 0.5),
     );
   }
 }
