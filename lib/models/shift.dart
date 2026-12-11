@@ -2,9 +2,10 @@
 class ShiftIncomeComponent {
   String typeId;
   String mode;   // 'hourly' | 'piecework'
-  double hours;  // для почасового
-  double rate;   // для почасового, ₽/час
-  double amount; // для сдельного, ₽
+  double hours;
+  double rate;
+  double amount;
+  bool followTypeRate; // НОВОЕ: брать актуальную ставку типа смены
 
   ShiftIncomeComponent({
     required this.typeId,
@@ -12,6 +13,7 @@ class ShiftIncomeComponent {
     this.hours = 0,
     this.rate = 0,
     this.amount = 0,
+    this.followTypeRate = true, // НОВОЕ
   });
 
   Map<String, dynamic> toJson() => {
@@ -20,6 +22,7 @@ class ShiftIncomeComponent {
         'hours': hours,
         'rate': rate,
         'amount': amount,
+        'followTypeRate': followTypeRate, // НОВОЕ
       };
 
   factory ShiftIncomeComponent.fromJson(Map<String, dynamic> json) => ShiftIncomeComponent(
@@ -28,6 +31,9 @@ class ShiftIncomeComponent {
         hours: (json['hours'] as num?)?.toDouble() ?? 0,
         rate: (json['rate'] as num?)?.toDouble() ?? 0,
         amount: (json['amount'] as num?)?.toDouble() ?? 0,
+        // Старые данные без флага → следуем ставке типа,
+        // чтобы изменение ставки в настройках пересчитывало зарплату.
+        followTypeRate: json['followTypeRate'] as bool? ?? true,
       );
 
   ShiftIncomeComponent copyWith({
@@ -36,6 +42,7 @@ class ShiftIncomeComponent {
     double? hours,
     double? rate,
     double? amount,
+    bool? followTypeRate,
   }) =>
       ShiftIncomeComponent(
         typeId: typeId ?? this.typeId,
@@ -43,25 +50,26 @@ class ShiftIncomeComponent {
         hours: hours ?? this.hours,
         rate: rate ?? this.rate,
         amount: amount ?? this.amount,
+        followTypeRate: followTypeRate ?? this.followTypeRate,
       );
 }
 
 /// Модель смены.
 class Shift {
   final int id;
-  String date;           // 'YYYY-MM-DD'
-  String partner;        // 'partner1' | 'partner2'
-  String type;           // ID типа смены
-  double hours;          // количество часов
-  String startTime;      // 'HH:MM'
-  String endTime;        // 'HH:MM'
+  String date;
+  String partner;
+  String type;
+  double hours;
+  String startTime;
+  String endTime;
   String notes;
-  int notification;      // минуты до начала для уведомления (0 = нет)
-  double? pieceworkAmount;  // сумма для сдельной оплаты
-  double? income;        // доход (для импортированных из курьера)
-  String? importedFrom;  // 'courier-helper' если импортирована
-  String? location;      // место работы
-  List<ShiftIncomeComponent> components; // НОВОЕ: компоненты дохода
+  int notification;
+  double? pieceworkAmount;
+  double? income;
+  String? importedFrom;
+  String? location;
+  List<ShiftIncomeComponent> components;
   int createdAt;
   int updatedAt;
   String? updatedBy;
@@ -81,7 +89,7 @@ class Shift {
     this.income,
     this.importedFrom,
     this.location,
-    this.components = const [], // НОВОЕ
+    this.components = const [],
     required this.createdAt,
     int? updatedAt,
     this.updatedBy,
@@ -102,7 +110,7 @@ class Shift {
         if (income != null) 'income': income,
         if (importedFrom != null) 'importedFrom': importedFrom,
         if (location != null) 'location': location,
-        'components': components.map((c) => c.toJson()).toList(), // НОВОЕ
+        'components': components.map((c) => c.toJson()).toList(),
         'createdAt': createdAt,
         'updatedAt': updatedAt,
         if (updatedBy != null) 'updatedBy': updatedBy,
@@ -125,7 +133,7 @@ class Shift {
         location: json['location'] as String?,
         components: (json['components'] as List? ?? [])
             .map((e) => ShiftIncomeComponent.fromJson(Map<String, dynamic>.from(e as Map)))
-            .toList(), // НОВОЕ
+            .toList(),
         createdAt: (json['createdAt'] as num?)?.toInt() ?? DateTime.now().millisecondsSinceEpoch,
         updatedAt: (json['updatedAt'] as num?)?.toInt(),
         updatedBy: json['updatedBy'] as String?,
@@ -144,8 +152,8 @@ class Shift {
     double? pieceworkAmount,
     double? income,
     String? location,
-    List<ShiftIncomeComponent>? components, // НОВОЕ
-    bool clearComponents = false, // НОВОЕ
+    List<ShiftIncomeComponent>? components,
+    bool clearComponents = false,
     int? updatedAt,
     String? updatedBy,
     int? deletedAt,
@@ -165,7 +173,7 @@ class Shift {
       income: income ?? this.income,
       importedFrom: importedFrom,
       location: location ?? this.location,
-      components: clearComponents ? const [] : (components ?? this.components), // НОВОЕ
+      components: clearComponents ? const [] : (components ?? this.components),
       createdAt: createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
       updatedBy: updatedBy ?? this.updatedBy,
