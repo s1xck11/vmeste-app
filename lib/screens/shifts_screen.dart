@@ -93,13 +93,17 @@ class ShiftsScreenState extends State<ShiftsScreen> {
     }
   }
 
-  Color _typeColor(String typeId) {
-    final t = _types.firstWhere(
-      (x) => x.id == typeId,
-      orElse: () => ShiftType(id: typeId, label: '', hours: 0, color: '#9E9E9E'),
-    );
-    return _parseColor(t.color);
-  }
+  ShiftType _typeById(String id) => _types.firstWhere(
+        (x) => x.id == id,
+        orElse: () => ShiftType(id: id, label: '', hours: 0, rate: 0, color: '#9E9E9E'),
+      );
+
+  Partner _partnerById(String id) => _partners.firstWhere(
+        (p) => p.id == id,
+        orElse: () => Partner(id: id, name: '', rate: 0, payType: 'hourly'),
+      );
+
+  Color _typeColor(String typeId) => _parseColor(_typeById(typeId).color);
 
   Color _partnerColor(int index, ColorScheme cs) {
     if (index < 0) return cs.onSurfaceVariant;
@@ -108,32 +112,46 @@ class ShiftsScreenState extends State<ShiftsScreen> {
 
   int _partnerIndex(String id) => _partners.indexWhere((p) => p.id == id);
 
+  /// НОВОЕ: актуальная ставка часа для компонента.
+  /// Если компонент следует типу — берём текущую ставку типа,
+  /// иначе его собственную. Фолбэки: ставка партнёра.
+  double _resolveHourlyRate(ShiftIncomeComponent c, Shift s) {
+    if (!c.followTypeRate) return c.rate;
+    final t = _typeById(c.typeId.isNotEmpty ? c.typeId : s.type);
+    if (t.rate > 0) return t.rate;
+    if (c.rate > 0) return c.rate;
+    return _partnerById(s.partner).rate;
+  }
+
   double _calcSalary(Shift s) {
     if (s.importedFrom == 'courier-helper') {
       return (s.income is num) ? (s.income as num).toDouble() : 0.0;
     }
+
     if (s.components.isNotEmpty) {
       double sum = 0;
       for (final c in s.components) {
         if (c.mode == 'piecework') {
           sum += c.amount;
         } else {
-          sum += c.hours * c.rate;
+          sum += c.hours * _resolveHourlyRate(c, s);
         }
       }
       return sum;
     }
-    final partner = _partners.firstWhere(
-      (p) => p.id == s.partner,
-      orElse: () => Partner(id: s.partner, name: '', rate: 0, payType: 'hourly'),
-    );
+
+    // Старые смены без компонентов
+    final partner = _partnerById(s.partner);
     if (partner.payType == 'piecework') {
       return (s.pieceworkAmount is num) ? (s.pieceworkAmount as num).toDouble() : 0.0;
     }
     if (partner.payType == 'fixed') return partner.rate.toDouble();
 
     final hours = (s.hours is num) ? (s.hours as num).toDouble() : 0.0;
-    return hours * partner.rate;
+    // НОВОЕ: ставка типа имеет приоритет над ставкой партнёра
+    final t = _typeById(s.type);
+    final rate = t.rate > 0 ? t.rate : partner.rate;
+    return hours * rate;
   }
 
   double _monthTotal() {
@@ -286,19 +304,9 @@ class ShiftsScreenState extends State<ShiftsScreen> {
     return Container(
       padding: const EdgeInsets.all(28),
       decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [cs.primary, cs.secondary],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
+        gradient: LinearGradient(colors: [cs.primary, cs.secondary], begin: Alignment.topLeft, end: Alignment.bottomRight),
         borderRadius: BorderRadius.circular(28),
-        boxShadow: [
-          BoxShadow(
-            color: cs.primary.withOpacity(0.35),
-            blurRadius: 20,
-            offset: const Offset(0, 10),
-          ),
-        ],
+        boxShadow: [BoxShadow(color: cs.primary.withOpacity(0.35), blurRadius: 20, offset: const Offset(0, 10))],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -307,10 +315,7 @@ class ShiftsScreenState extends State<ShiftsScreen> {
             children: [
               Container(
                 padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: cs.onPrimary.withOpacity(0.2),
-                  borderRadius: BorderRadius.circular(10),
-                ),
+                decoration: BoxDecoration(color: cs.onPrimary.withOpacity(0.2), borderRadius: BorderRadius.circular(10)),
                 child: Icon(Icons.work_outline, color: cs.onPrimary, size: 20),
               ),
               const SizedBox(width: 12),
@@ -319,12 +324,7 @@ class ShiftsScreenState extends State<ShiftsScreen> {
                   'Зарплата за ${_monthName(_currentMonth.month).toLowerCase()}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 14,
-                    color: cs.onPrimary.withOpacity(0.9),
-                    fontWeight: FontWeight.w600,
-                    height: 1.2,
-                  ),
+                  style: TextStyle(fontSize: 14, color: cs.onPrimary.withOpacity(0.9), fontWeight: FontWeight.w600, height: 1.2),
                 ),
               ),
             ],
@@ -334,13 +334,7 @@ class ShiftsScreenState extends State<ShiftsScreen> {
             '${total.toStringAsFixed(0)} ₽',
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: 40,
-              fontWeight: FontWeight.w800,
-              color: cs.onPrimary,
-              letterSpacing: -1.5,
-              height: 1.0,
-            ),
+            style: TextStyle(fontSize: 40, fontWeight: FontWeight.w800, color: cs.onPrimary, letterSpacing: -1.5, height: 1.0),
           ),
         ],
       ),
@@ -351,20 +345,10 @@ class ShiftsScreenState extends State<ShiftsScreen> {
     return Container(
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [cs.surfaceVariant, cs.surfaceVariant.withOpacity(0.7)],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
+        gradient: LinearGradient(colors: [cs.surfaceVariant, cs.surfaceVariant.withOpacity(0.7)], begin: Alignment.topLeft, end: Alignment.bottomRight),
         borderRadius: BorderRadius.circular(20),
         border: Border.all(color: accent.withOpacity(0.45), width: 1.4),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.06),
-            blurRadius: 12,
-            offset: const Offset(0, 4),
-          ),
-        ],
+        boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.06), blurRadius: 12, offset: const Offset(0, 4))],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -372,33 +356,24 @@ class ShiftsScreenState extends State<ShiftsScreen> {
           Row(
             children: [
               Container(
-                width: 34,
-                height: 34,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: accent.withOpacity(0.16),
-                  borderRadius: BorderRadius.circular(10),
-                ),
+                width: 34, height: 34, alignment: Alignment.center,
+                decoration: BoxDecoration(color: accent.withOpacity(0.16), borderRadius: BorderRadius.circular(10)),
                 child: Icon(Icons.person_outline, size: 18, color: accent),
               ),
               const SizedBox(width: 10),
               Expanded(
-                child: Text(
-                  p.name,
-                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: cs.onSurface, height: 1.2),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
+                child: Text(p.name,
+                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: cs.onSurface, height: 1.2),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis),
               ),
             ],
           ),
           const SizedBox(height: 14),
-          Text(
-            '${sum.toStringAsFixed(0)} ₽',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800, color: cs.onSurface, letterSpacing: -0.5, height: 1.1),
-          ),
+          Text('${sum.toStringAsFixed(0)} ₽',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800, color: cs.onSurface, letterSpacing: -0.5, height: 1.1)),
           const SizedBox(height: 6),
           Row(
             children: [
@@ -438,9 +413,7 @@ class ShiftsScreenState extends State<ShiftsScreen> {
         color: cs.surface,
         borderRadius: BorderRadius.circular(28),
         border: Border.all(color: cs.outline.withOpacity(0.5)),
-        boxShadow: [
-          BoxShadow(color: Colors.black.withOpacity(0.06), blurRadius: 16, offset: const Offset(0, 6)),
-        ],
+        boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.06), blurRadius: 16, offset: const Offset(0, 6))],
       ),
       child: Column(
         children: [
@@ -448,20 +421,26 @@ class ShiftsScreenState extends State<ShiftsScreen> {
             children: [
               Container(
                 decoration: BoxDecoration(color: cs.surfaceVariant, borderRadius: BorderRadius.circular(10)),
-                child: IconButton(onPressed: () => _changeMonth(-1), icon: Icon(Icons.chevron_left, color: cs.onSurface)),
+                child: IconButton(
+                  tooltip: 'Предыдущий месяц',
+                  onPressed: () => _changeMonth(-1),
+                  icon: Icon(Icons.chevron_left, color: cs.onSurface),
+                ),
               ),
               Expanded(
-                child: Text(
-                  '${_monthName(month)} $year',
-                  textAlign: TextAlign.center,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: cs.onSurface, height: 1.2),
-                ),
+                child: Text('${_monthName(month)} $year',
+                    textAlign: TextAlign.center,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: cs.onSurface, height: 1.2)),
               ),
               Container(
                 decoration: BoxDecoration(color: cs.surfaceVariant, borderRadius: BorderRadius.circular(10)),
-                child: IconButton(onPressed: () => _changeMonth(1), icon: Icon(Icons.chevron_right, color: cs.onSurface)),
+                child: IconButton(
+                  tooltip: 'Следующий месяц',
+                  onPressed: () => _changeMonth(1),
+                  icon: Icon(Icons.chevron_right, color: cs.onSurface),
+                ),
               ),
             ],
           ),
@@ -521,23 +500,20 @@ class ShiftsScreenState extends State<ShiftsScreen> {
                         child: Column(
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
-                            Text(
-                              '$dayIndex',
-                              style: TextStyle(
-                                fontSize: 15,
-                                fontWeight: isToday ? FontWeight.w800 : FontWeight.w600,
-                                color: isToday ? cs.onPrimary : cs.onSurface,
-                                height: 1.1,
-                              ),
-                            ),
+                            Text('$dayIndex',
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: isToday ? FontWeight.w800 : FontWeight.w600,
+                                  color: isToday ? cs.onPrimary : cs.onSurface,
+                                  height: 1.1,
+                                )),
                             if (shifts.isNotEmpty) ...[
                               const SizedBox(height: 4),
                               Row(
                                 mainAxisAlignment: MainAxisAlignment.center,
                                 children: shifts.take(3).map((s) {
                                   return Container(
-                                    width: 12,
-                                    height: 4,
+                                    width: 12, height: 4,
                                     margin: const EdgeInsets.symmetric(horizontal: 1),
                                     decoration: BoxDecoration(color: _typeColor(s.type), borderRadius: BorderRadius.circular(2)),
                                   );
@@ -566,8 +542,7 @@ class ShiftsScreenState extends State<ShiftsScreen> {
                             children: shifts.take(2).map((s) {
                               final pi = _partnerIndex(s.partner);
                               return Container(
-                                width: 6,
-                                height: 6,
+                                width: 6, height: 6,
                                 margin: const EdgeInsets.only(left: 2),
                                 decoration: BoxDecoration(
                                   color: _partnerColor(pi, cs),
@@ -585,7 +560,6 @@ class ShiftsScreenState extends State<ShiftsScreen> {
             },
           ),
           const SizedBox(height: 16),
-          // Легенда: кто есть кто
           if (_partners.isNotEmpty) ...[
             Align(
               alignment: Alignment.centerLeft,
@@ -593,17 +567,13 @@ class ShiftsScreenState extends State<ShiftsScreen> {
             ),
             const SizedBox(height: 8),
             Wrap(
-              spacing: 12,
-              runSpacing: 8,
+              spacing: 12, runSpacing: 8,
               children: List.generate(_partners.length, (i) {
                 final p = _partners[i];
                 return Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Container(
-                      width: 10, height: 10,
-                      decoration: BoxDecoration(color: _partnerColor(i, cs), shape: BoxShape.circle),
-                    ),
+                    Container(width: 10, height: 10, decoration: BoxDecoration(color: _partnerColor(i, cs), shape: BoxShape.circle)),
                     const SizedBox(width: 6),
                     Text(p.name, style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant, fontWeight: FontWeight.w600)),
                   ],
@@ -612,15 +582,13 @@ class ShiftsScreenState extends State<ShiftsScreen> {
             ),
             const SizedBox(height: 12),
           ],
-          // Легенда: типы смен
           Align(
             alignment: Alignment.centerLeft,
             child: Text('Тип смены', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: cs.onSurfaceVariant, letterSpacing: 0.4)),
           ),
           const SizedBox(height: 8),
           Wrap(
-            spacing: 12,
-            runSpacing: 8,
+            spacing: 12, runSpacing: 8,
             children: _types.map((t) {
               return Row(
                 mainAxisSize: MainAxisSize.min,
