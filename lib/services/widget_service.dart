@@ -11,10 +11,12 @@ import 'storage_service.dart';
 import 'debug_log_service.dart';
 
 class WidgetService {
-  static const String androidShiftsName = 'com.vmeste.vmeste_app.VmesteShiftsWidget';
-  static const String androidPurchasesName = 'com.vmeste.vmeste_app.VmestePurchasesWidget';
-  static const String androidTasksName = 'com.vmeste.vmeste_app.VmesteTasksWidget';
-  static const String androidClockName = 'com.vmeste.vmeste_app.VmesteClockWidget';
+  // ВАЖНО: home_widget сам подставляет packageName, поэтому имена КОРОТКИЕ.
+  // Полное имя приводило к дублю пакета и ClassNotFoundException.
+  static const String androidShiftsName = 'VmesteShiftsWidget';
+  static const String androidPurchasesName = 'VmestePurchasesWidget';
+  static const String androidTasksName = 'VmesteTasksWidget';
+  static const String androidClockName = 'VmesteClockWidget';
 
   static const String _keyShiftsLines = 'shifts_lines';
   static const String _keyShiftsTitle = 'shifts_title';
@@ -43,14 +45,10 @@ class WidgetService {
   WidgetService(this.storage);
 
   Future<void> updateAll() async {
-    try {
-      await updateShifts();
-      await updatePurchases();
-      await updateTasks();
-      await updateClock();
-    } catch (e, st) {
-      _log.error('Widget', 'updateAll FAILED', e, st);
-    }
+    await updateShifts();
+    await updatePurchases();
+    await updateTasks();
+    await updateClock();
   }
 
   Future<void> updateShifts() async {
