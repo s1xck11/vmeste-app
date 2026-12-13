@@ -799,10 +799,6 @@ class _TvSettingsScreenState extends State<TvSettingsScreen> {
                     children: [
                       TvDialogButton(
                         label: 'Свернуть лаунчер',
-                        onTap: () async {
-                          await windowManager.setFullScreen(false);
-                          await windowManager.minimize();
-                        },
                       ),
                       const SizedBox(width: 10),
                       TvDialogButton(
