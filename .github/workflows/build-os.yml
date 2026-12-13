@@ -43,6 +43,8 @@ jobs:
           cp ../lib/supabase_config.dart lib/ || true
           cp ../lib/services/budget_service.dart lib/services/ || true
           curl -L --fail -o assets/fonts/Inter.ttf "https://github.com/google/fonts/raw/main/ofl/inter/Inter%5Bopsz%2Cwght%5D.ttf" || true
+          # заменяем pubspec на linux-версию без windows-пакетов
+          cp pubspec_linux.yaml pubspec.yaml
           flutter pub get
           flutter build linux --release
           mkdir -p ../os/config/includes.chroot/opt/vmeste
