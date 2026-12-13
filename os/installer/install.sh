@@ -31,17 +31,21 @@ mount "$ROOT" /mnt
 say 15 "Базовая система (debootstrap)"
 debootstrap --include=sudo,network-manager,grub-efi-amd64,os-prober bookworm /mnt http://deb.debian.org/debian
 say 45 "Копирование лаунчера"
+# Единый путь бинарника: /opt/vmeste/vmeste_tv (setup, install, autoinstall, CI — везде так)
 mkdir -p /mnt/opt/vmeste
 cp -a /opt/vmeste/. /mnt/opt/vmeste/ 2>/dev/null || true
+[ -f /mnt/opt/vmeste/vmeste_tv ] || echo "WARNING: /opt/vmeste/vmeste_tv не найден в источнике" >&2
 for d in dev proc sys; do mount --bind /$d /mnt/$d; done
 if [ -n "${ESP:-}" ]; then mkdir -p /mnt/boot/efi; mount "$ESP" /mnt/boot/efi; fi
 say 60 "Настройка системы"
 cp /opt/vmeste-installer/vmeste-os-setup.sh /mnt/usr/local/bin/ 2>/dev/null || true
+# сам backend тоже кладём в систему — пригодится для переустановки/починки
+cp "$0" /mnt/usr/local/bin/vmeste-install-backend.sh 2>/dev/null || true
 chroot /mnt bash -lc "
   useradd -m -s /bin/bash '$USER' && echo '$USER:$PASS' | chpasswd
   usermod -aG sudo,input,video,audio,netdev '$USER'
   echo '$USER ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/vmeste
-  bash /usr/local/bin/vmeste-os-setup.sh || true
+  VMESTE_USER='$USER' bash /usr/local/bin/vmeste-os-setup.sh || true
   grub-install --target=x86_64-efi --efi-directory=/boot/efi --bootloader-id=VmesteOS || true
   update-grub || true
 "

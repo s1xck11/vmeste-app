@@ -1,0 +1,10 @@
+[Unit]
+Description=Вместе OS — сброс USB wakeup флагов после сна
+After=suspend.target hibernate.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/vmeste-wakeup.sh restore
+
+[Install]
+WantedBy=suspend.target hibernate.target

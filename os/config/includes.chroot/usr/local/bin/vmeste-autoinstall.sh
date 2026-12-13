@@ -21,12 +21,15 @@ mkfs.ext4 -F "$TARGET"
 mount "$TARGET" /mnt
 debootstrap --include=sudo,network-manager bookworm /mnt http://deb.debian.org/debian
 mount --bind /dev /mnt/dev; mount --bind /proc /mnt/proc; mount --bind /sys /mnt/sys
-cp -r /live/opt/vmeste /mnt/opt/vmeste 2>/dev/null || true
+# Единый путь лаунчера: /opt/vmeste/vmeste_tv (без подкаталога launcher)
+mkdir -p /mnt/opt/vmeste
+cp -a /opt/vmeste/. /mnt/opt/vmeste/ 2>/dev/null || true
 cp /usr/local/bin/vmeste-os-setup.sh /mnt/usr/local/bin/ 2>/dev/null || true
 chroot /mnt bash -lc '
   echo "vmeste ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/vmeste
   useradd -m -s /bin/bash vmeste && echo "vmeste:vmeste" | chpasswd
-  bash /usr/local/bin/vmeste-os-setup.sh || true
+  usermod -aG sudo,input,video,audio,netdev vmeste
+  VMESTE_USER=vmeste bash /usr/local/bin/vmeste-os-setup.sh || true
   grub-install --target=x86_64-efi --efi-directory=/boot/efi --bootloader-id=VmesteOS || true
   update-grub || true
 '
