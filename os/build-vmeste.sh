@@ -39,7 +39,6 @@ mkdir -p staging/config/includes.chroot/usr/local/bin \
          staging/config/includes.chroot/etc/systemd/system/getty@tty1.service.d \
          staging/config/archives
 cp -a config/includes.chroot/. staging/config/includes.chroot/ 2>/dev/null || true
-[ -f staging/opt/vmeste/launcher/vmeste_launcher ] || true
 cp live/getty-override.conf staging/config/includes.chroot/etc/systemd/system/getty@tty1.service.d/override.conf
 cp live/vmeste-live-session.sh staging/config/includes.chroot/usr/local/bin/vmeste-live-session.sh
 chmod +x staging/config/includes.chroot/usr/local/bin/*.sh
