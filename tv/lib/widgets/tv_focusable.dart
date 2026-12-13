@@ -1,7 +1,6 @@
 // tv/lib/widgets/tv_focusable.dart
 //
-// Базовые ТВ-контролы. Рамка фокуса рисуется ПОВЕРХ границы плитки
-// (тот же радиус), поэтому не накладывается на углы и не «рвётся».
+// Базовый ТВ-контрол + хук onFocusGained (для стряхивания снега).
 
 import 'package:flutter/material.dart';
 
@@ -12,17 +11,21 @@ import '../theme/tv_theme.dart';
 class TvFocusable extends StatefulWidget {
   final Widget child;
   final VoidCallback? onTap;
+  final VoidCallback? onFocusGained;
   final bool autofocus;
   final double scale;
   final double radius;
+  final FocusNode? focusNode;
 
   const TvFocusable({
     super.key,
     required this.child,
     this.onTap,
+    this.onFocusGained,
     this.autofocus = false,
     this.scale = 1.04,
     this.radius = TvSpace.tileRadius,
+    this.focusNode,
   });
 
   @override
@@ -30,13 +33,15 @@ class TvFocusable extends StatefulWidget {
 }
 
 class _TvFocusableState extends State<TvFocusable> {
-  final FocusNode _node = FocusNode();
+  final FocusNode _internal = FocusNode();
   bool _focused = false;
   bool _hovered = false;
 
+  FocusNode get _node => widget.focusNode ?? _internal;
+
   @override
   void dispose() {
-    _node.dispose();
+    _internal.dispose();
     super.dispose();
   }
 
@@ -52,7 +57,10 @@ class _TvFocusableState extends State<TvFocusable> {
       focusNode: _node,
       autofocus: widget.autofocus,
       onFocusChange: (v) {
-        if (v) SoundService.instance.move();
+        if (v) {
+          SoundService.instance.move();
+          widget.onFocusGained?.call();
+        }
         setState(() => _focused = v);
       },
       onShowHoverHighlight: (v) => setState(() => _hovered = v),
@@ -88,16 +96,8 @@ class _TvFocusableState extends State<TvFocusable> {
                           width: TvSpace.focusBorder,
                         ),
                         boxShadow: [
-                          BoxShadow(
-                            color: TvColors.accent.withOpacity(0.28),
-                            blurRadius: 22,
-                            spreadRadius: 1,
-                          ),
-                          BoxShadow(
-                            color: Colors.black.withOpacity(0.55),
-                            blurRadius: 26,
-                            spreadRadius: 2,
-                          ),
+                          BoxShadow(color: TvColors.accent.withOpacity(0.28), blurRadius: 22, spreadRadius: 1),
+                          BoxShadow(color: Colors.black.withOpacity(0.55), blurRadius: 26, spreadRadius: 2),
                         ],
                       ),
                     ),
@@ -146,11 +146,7 @@ class TvIconButton extends StatelessWidget {
       radius: 12,
       child: tooltip == null
           ? box
-          : Tooltip(
-              message: tooltip!,
-              waitDuration: const Duration(milliseconds: 600),
-              child: box,
-            ),
+          : Tooltip(message: tooltip!, waitDuration: const Duration(milliseconds: 600), child: box),
     );
   }
 }
@@ -181,24 +177,14 @@ class TvDialogButton extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
         decoration: BoxDecoration(
-          color: primary
-              ? TvColors.accent
-              : danger
-                  ? TvColors.danger.withOpacity(0.16)
-                  : TvColors.cardHi,
+          color: primary ? TvColors.accent : danger ? TvColors.danger.withOpacity(0.16) : TvColors.cardHi,
           borderRadius: BorderRadius.circular(12),
-          border: danger
-              ? Border.all(color: TvColors.danger.withOpacity(0.5))
-              : null,
+          border: danger ? Border.all(color: TvColors.danger.withOpacity(0.5)) : null,
         ),
         child: Text(
           label,
           style: TvText.button.copyWith(
-            color: primary
-                ? Colors.black
-                : danger
-                    ? TvColors.danger
-                    : TvColors.text,
+            color: primary ? Colors.black : danger ? TvColors.danger : TvColors.text,
           ),
         ),
       ),
@@ -226,7 +212,6 @@ class TvSectionTitle extends StatelessWidget {
   }
 }
 
-/// Поле ввода, которое само открывает экранную клаву при фокусе.
 class TvTextField extends StatefulWidget {
   final TextEditingController controller;
   final String label;
@@ -258,18 +243,13 @@ class _TvTextFieldState extends State<TvTextField> {
 
   void _onFocus() {
     if (_node.hasFocus) {
-      OskService.instance.show(
-        controller: widget.controller,
-        onSubmit: widget.onSubmit,
-      );
+      OskService.instance.show(controller: widget.controller, onSubmit: widget.onSubmit);
     }
   }
 
   @override
   void dispose() {
-    if (OskService.instance.controller == widget.controller) {
-      OskService.instance.hide();
-    }
+    if (OskService.instance.controller == widget.controller) OskService.instance.hide();
     _node.removeListener(_onFocus);
     _node.dispose();
     super.dispose();
@@ -291,20 +271,10 @@ class _TvTextFieldState extends State<TvTextField> {
         hintStyle: TvText.bodyDim.copyWith(color: TvColors.textFaint),
         filled: true,
         fillColor: TvColors.cardHi,
-        contentPadding:
-            const EdgeInsets.symmetric(horizontal: 18, vertical: 18),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: TvColors.outline),
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: TvColors.outline),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: TvColors.accent, width: 2),
-        ),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 18),
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: TvColors.outline)),
+        enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: TvColors.outline)),
+        focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: TvColors.accent, width: 2)),
       ),
     );
   }
