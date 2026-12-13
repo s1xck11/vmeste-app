@@ -47,7 +47,7 @@ case "${1:-}" in
     # после выхода из сна: снимаем флаги только с тех девайсов, что включали сами
     for f in "$STATE_DIR"/*; do
       [ -e "$f" ] || continue
-      echo disabled > "$(cat "$f")" 2>/dev/null || true
+      echo enabled > "$(cat "$f")" 2>/dev/null || true
       rm -f "$f"
     done
     ;;
