@@ -31,6 +31,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y clang cmake ninja-build pkg-config \
             libgtk-3-dev liblzma-dev libstdc++-12-dev \
+            libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
+            libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
             live-build debootstrap isolinux syslinux-common xorriso jq squashfs-tools
 
       - name: Build launcher (Linux) -> /opt/vmeste/vmeste_tv
@@ -99,3 +101,4 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: VmesteOS.iso
+
