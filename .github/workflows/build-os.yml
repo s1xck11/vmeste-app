@@ -2,6 +2,12 @@ name: Build Vmeste OS image (ISO)
 
 on:
   workflow_dispatch:
+    inputs:
+      branch:
+        description: 'Ветка для сборки'
+        required: true
+        default: 'tv'
+        type: string
   push:
     tags: ['os-v*']
 
@@ -10,6 +16,9 @@ jobs:
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
+        with:
+          # при workflow_dispatch берём выбранную ветку, иначе ref события (tag/main)
+          ref: ${{ github.event.inputs.branch || github.ref }}
 
       - uses: subosito/flutter-action@v2
         with:
@@ -22,9 +31,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y clang cmake ninja-build pkg-config \
             libgtk-3-dev liblzma-dev libstdc++-12-dev \
-            live-build debootstrap isolinux syslinux-common xorriso jq
+            live-build debootstrap isolinux syslinux-common xorriso jq squashfs-tools
 
-      - name: Build launcher (Linux)
+      - name: Build launcher (Linux) -> /opt/vmeste/vmeste_tv
         working-directory: tv
         run: |
           flutter config --enable-linux-desktop
@@ -38,6 +47,10 @@ jobs:
           flutter build linux --release
           mkdir -p ../os/config/includes.chroot/opt/vmeste
           cp -a build/linux/x64/release/bundle/. ../os/config/includes.chroot/opt/vmeste/
+          # унификация имени бинарника: как бы проект ни назывался — в системе vmeste_tv
+          BIN=$(find ../os/config/includes.chroot/opt/vmeste -maxdepth 1 -type f -executable ! -name vmeste_tv | head -1)
+          [ -n "$BIN" ] && mv "$BIN" ../os/config/includes.chroot/opt/vmeste/vmeste_tv || true
+          test -f ../os/config/includes.chroot/opt/vmeste/vmeste_tv
 
       - name: Build installer (Linux)
         working-directory: os/installer
@@ -48,18 +61,26 @@ jobs:
           mkdir -p ../config/includes.chroot/opt/vmeste-installer
           cp -a build/linux/x64/release/bundle/. ../config/includes.chroot/opt/vmeste-installer/
           cp install.sh ../config/includes.chroot/opt/vmeste-installer/
+          # setup-скрипт кладём рядом с установщиком (он вызывает его из chroot)
+          cp ../config/includes.chroot/usr/local/bin/vmeste-os-setup.sh ../config/includes.chroot/opt/vmeste-installer/
 
-      - name: Live config
+      - name: Live session config (без display manager)
         run: |
           cd os
           install -Dm755 live/vmeste-live-session.sh config/includes.chroot/usr/local/bin/vmeste-live-session
-          install -Dm755 live/vmeste-os-setup.sh config/includes.chroot/opt/vmeste-installer/vmeste-os-setup.sh
           install -Dm644 live/getty-override.conf config/includes.chroot/etc/systemd/system/getty@tty1.service.d/override.conf
-          install -Dm644 /dev/null config/includes.chroot/etc/sudoers.d/vmeste-live
           echo "user ALL=(ALL) NOPASSWD:ALL" > config/includes.chroot/etc/sudoers.d/vmeste-live
-          install -Dm755 /dev/null config/includes.chroot/home/user/.xinitrc
-          echo "exec /usr/local/bin/vmeste-live-session" > config/includes.chroot/home/user/.xinitrc
-          echo 'if [ -z "$DISPLAY" ] && [ "$(tty)" = /dev/tty1 ]; then startx; fi' > config/includes.chroot/home/user/.bash_profile
+          chmod 440 config/includes.chroot/etc/sudoers.d/vmeste-live
+          # live-сессия: getty autologin(user) -> .bash_profile -> startx -> .xinitrc -> установщик
+          mkdir -p config/includes.chroot/home/user
+          printf '#!/bin/sh\nexec /usr/local/bin/vmeste-live-session\n' > config/includes.chroot/home/user/.xinitrc
+          printf '[ -f "$HOME/.profile" ] && . "$HOME/.profile"\nif [ "$(tty)" = "/dev/tty1" ] && [ -z "${DISPLAY:-}" ]; then exec startx; fi\n' > config/includes.chroot/home/user/.bash_profile
+          chmod +x config/includes.chroot/home/user/.xinitrc config/includes.chroot/home/user/.bash_profile
+          echo 'allowed_users=anybody' > config/includes.chroot/etc/X11/Xwrapper.config
+
+      - name: lb build
+        run: |
+          cd os
           sudo lb config --distribution bookworm --architectures amd64 \
             --debian-installer live --bootloaders isolinux,syslinux,grub-efi \
             --archive-areas "main contrib non-free non-free-firmware"
