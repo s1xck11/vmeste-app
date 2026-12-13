@@ -62,11 +62,16 @@ jobs:
       - name: Live session config (без display manager)
         run: |
           cd os
+          # сначала создаём ВСЕ директории — echo/printf не делают это сами
+          mkdir -p config/includes.chroot/etc/sudoers.d \
+                   config/includes.chroot/etc/X11 \
+                   config/includes.chroot/etc/systemd/system/getty@tty1.service.d \
+                   config/includes.chroot/usr/local/bin \
+                   config/includes.chroot/home/user
           install -Dm755 live/vmeste-live-session.sh config/includes.chroot/usr/local/bin/vmeste-live-session
           install -Dm644 live/getty-override.conf config/includes.chroot/etc/systemd/system/getty@tty1.service.d/override.conf
           echo "user ALL=(ALL) NOPASSWD:ALL" > config/includes.chroot/etc/sudoers.d/vmeste-live
           chmod 440 config/includes.chroot/etc/sudoers.d/vmeste-live
-          mkdir -p config/includes.chroot/home/user
           printf '#!/bin/sh\nexec /usr/local/bin/vmeste-live-session\n' > config/includes.chroot/home/user/.xinitrc
           printf '[ -f "$HOME/.profile" ] && . "$HOME/.profile"\nif [ "$(tty)" = "/dev/tty1" ] && [ -z "${DISPLAY:-}" ]; then exec startx; fi\n' > config/includes.chroot/home/user/.bash_profile
           chmod +x config/includes.chroot/home/user/.xinitrc config/includes.chroot/home/user/.bash_profile
@@ -75,6 +80,8 @@ jobs:
       - name: lb build
         run: |
           cd os
+          # нормализуем владельцев includes.chroot -> root, иначе sudoers.d не сработает в госте
+          sudo chown -R root:root config/includes.chroot
           sudo lb config --distribution bookworm --architectures amd64 \
             --debian-installer live --bootloaders isolinux,syslinux,grub-efi \
             --archive-areas "main contrib non-free non-free-firmware"
