@@ -31,8 +31,10 @@ mount "$ROOT" /mnt
 say 15 "Базовая система (debootstrap)"
 debootstrap --include=sudo,network-manager,grub-efi-amd64,os-prober bookworm /mnt http://deb.debian.org/debian
 say 45 "Копирование лаунчера"
+# Единый путь бинарника: /opt/vmeste/vmeste_tv (setup, install, autoinstall, CI — везде так)
 mkdir -p /mnt/opt/vmeste
 cp -a /opt/vmeste/. /mnt/opt/vmeste/ 2>/dev/null || true
+[ -f /mnt/opt/vmeste/vmeste_tv ] || echo "WARNING: /opt/vmeste/vmeste_tv не найден в источнике" >&2
 for d in dev proc sys; do mount --bind /$d /mnt/$d; done
 if [ -n "${ESP:-}" ]; then mkdir -p /mnt/boot/efi; mount "$ESP" /mnt/boot/efi; fi
 say 60 "Настройка системы"

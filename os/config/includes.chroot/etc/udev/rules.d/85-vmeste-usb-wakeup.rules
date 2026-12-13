@@ -1,0 +1,9 @@
+# Вместе OS — USB wakeup прицельно по геймпадам (НЕ на все USB-устройства).
+# Скрипт vmeste-wakeup.sh включает wakeup у нужного USB-девайса перед сном
+# и выключает после resume, чтобы мышь/флешка систему не будили.
+# Список VID:PID — Xbox / Steam Deck / GameSir / Sony DualSense (wireless adapter).
+SUBSYSTEM=="usb", ATTR{idVendor}=="045e", ATTR{idProduct}=="02ea", RUN+="/usr/local/bin/vmeste-wakeup.sh enable %k"
+SUBSYSTEM=="usb", ATTR{idVendor}=="045e", ATTR{idProduct}=="02dd", RUN+="/usr/local/bin/vmeste-wakeup.sh enable %k"
+SUBSYSTEM=="usb", ATTR{idVendor}=="28de", ATTR{idProduct}=="1142", RUN+="/usr/local/bin/vmeste-wakeup.sh enable %k"
+SUBSYSTEM=="usb", ATTR{idVendor}=="057c", ATTR{idProduct}=="8500", RUN+="/usr/local/bin/vmeste-wakeup.sh enable %k"
+SUBSYSTEM=="usb", ATTR{idVendor}=="054c", ATTR{idProduct}=="09cc", RUN+="/usr/local/bin/vmeste-wakeup.sh enable %k"

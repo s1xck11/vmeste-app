@@ -26,59 +26,50 @@ ExecStart=-/sbin/agetty --autologin VMESTE_USER --noclear %I $TERM
 EOF
 sed -i "s/VMESTE_USER/${VMESTE_USER}/" /etc/systemd/system/getty@tty1.service.d/override.conf
 
-# lightdm (если есть) — тоже автологин
-if [ -x /usr/sbin/lightdm ]; then
-  mkdir -p /etc/lightdm/lightdm.conf.d
-  cat > /etc/lightdm/lightdm.conf.d/50-vmeste.conf <<EOF
-[Seat:*]
-autologin-user=${VMESTE_USER}
-autologin-user-timeout=0
-user-session=openbox
-EOF
+# Сессия БЕЗ display manager. Схема:
+#   getty(tty1, autologin) -> .bash_profile -> startx -> .xinitrc -> openbox + лаунчер
+cat > "/home/${VMESTE_USER}/.bash_profile" <<'EOF'
+[ -f "$HOME/.profile" ] && . "$HOME/.profile"
+# автозапуск X только на tty1 без DISPLAY
+if [ "$(tty)" = "/dev/tty1" ] && [ -z "${DISPLAY:-}" ]; then
+  exec startx
 fi
-
-# systemd user-service: лаунчер стартует сам при входе в сессию
-mkdir -p "/home/${VMESTE_USER}/.config/systemd/user"
-cat > "/home/${VMESTE_USER}/.config/systemd/user/vmeste-launcher.service" <<'EOF'
-[Unit]
-Description=Vmeste OS Launcher (TV shell)
-After=graphical-session.target
-
-[Service]
-Type=simple
-ExecStart=/opt/vmeste/launcher/vmeste_launcher
-Restart=on-failure
-RestartSec=3
-
-[Install]
-WantedBy=default.target
 EOF
-chown -R "${VMESTE_USER}:${VMESTE_USER}" "/home/${VMESTE_USER}/.config" 2>/dev/null || true
-systemctl --global enable vmeste-launcher.service 2>/dev/null || \
-  sudo -u "$VMESTE_USER" XDG_RUNTIME_DIR=/run/user/$(id -u "$VMESTE_USER" 2>/dev/null || echo 1000) \
-  systemctl --user enable vmeste-launcher.service 2>/dev/null || true
 
-# fallback: .xsession / .profile на случай чистого startx из live
-cat > "/home/${VMESTE_USER}/.xsession" <<'EOF'
+cat > "/home/${VMESTE_USER}/.xinitrc" <<'EOF'
 #!/bin/sh
-exec openbox-session &
-exec /opt/vmeste/launcher/vmeste_launcher
+# Вместе OS: WM + TV-лаунчер. Лаунчер — "владелица" сессии: закрыл его -> выход -> reboot-loop guard
+xset s off -dpms &
+openbox-session &
+exec /opt/vmeste/vmeste_tv
 EOF
-chmod +x "/home/${VMESTE_USER}/.xsession"
-chown "${VMESTE_USER}:${VMESTE_USER}" "/home/${VMESTE_USER}/.xsession" 2>/dev/null || true
+chmod +x "/home/${VMESTE_USER}/.xinitrc" "/home/${VMESTE_USER}/.bash_profile"
+chown "${VMESTE_USER}:${VMESTE_USER}" \
+  "/home/${VMESTE_USER}/.xinitrc" "/home/${VMESTE_USER}/.bash_profile" 2>/dev/null || true
+
+# Разрешить startx для non-root (Xwrapper)
+sed -i 's/^allowed_users=.*/allowed_users=anybody/' /etc/X11/Xwrapper.config 2>/dev/null || \
+  { mkdir -p /etc/X11; echo 'allowed_users=anybody' > /etc/X11/Xwrapper.config; }
 
 # --- 3. Сеть ------------------------------------------------------------------
 apt-get install -y --no-install-recommends network-manager network-manager-gnome >/dev/null 2>&1 || true
 systemctl enable NetworkManager 2>/dev/null || true
 nmcli general hostname vmeste-os 2>/dev/null || true
 
-# --- 4. Разное: сон/питание как на ТВ, шрифт Inter ----------------------------
+# --- 4. Разное: сон (S3 + USB-wakeup), шрифт Inter ----------------------------
 # Не гасить экран по таймауту в консоли (лаунчер сам управляет ambient-режимом)
 printf 'consoleblank=0\n' > /etc/kernel/cmdline.d/99-vmeste.conf 2>/dev/null || true
-sed -i 's/GRUB_CMDLINE_LINUX_DEFAULT="\(.*\)"/GRUB_CMDLINE_LINUX_DEFAULT="\1 consoleblank=0"/' /etc/default/grub 2>/dev/null || true
+sed -i 's/GRUB_CMDLINE_LINUX_DEFAULT="\([^"]*\)"/GRUB_CMDLINE_LINUX_DEFAULT="\1 consoleblank=0"/' /etc/default/grub 2>/dev/null || true
 update-grub 2>/dev/null || true
-# отключить засыпание сидения — это ТВ-бокс
-systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target 2>/dev/null || true
+
+# СПЯЩИЙ РЕЖИМ НЕ МАСКИРУЕМ: S3 нужен, чтобы будить бокс с USB-геймпада.
+# Политика logind — в /etc/systemd/sleep.conf.d/vmeste.conf:
+#   HandleLidSwitch=ignore (крышка закрыта — не спать), ручной сон разрешён.
+# USB wakeup геймпадов — udev-правило 85-vmeste-usb-wakeup.rules (прицельно по VID/PID)
+# + сервис сброса флагов после resume.
+chmod +x /usr/local/bin/vmeste-wakeup.sh 2>/dev/null || true
+systemctl enable vmeste-wakeup-reset.service 2>/dev/null || true
+udevadm control --reload-rules 2>/dev/null || true
 
 # Inter для UI (ставится если есть репо fonts-inter, иначе скачиваем в ~/.fonts)
 apt-get install -y --no-install-recommends fonts-inter >/dev/null 2>&1 || true

@@ -10,12 +10,17 @@ export LB_DISTRIBUTION=bookworm
 export LB_DEBIAN_INSTALLER=false
 
 echo "== 1. Подготовка артефактов =="
-# Лаунчер (TV-приложение Flutter, linux desktop сборка)
+# Лаунчер (TV-приложение Flutter, linux desktop сборка).
+# Единый путь бинарника в системе: /opt/vmeste/vmeste_tv
 if [ -d ../tv ] && command -v flutter >/dev/null; then
   echo "-- сборка TV-лаунчера (flutter linux)"
   (cd ../tv && flutter pub get && flutter build linux --release)
-  mkdir -p staging/opt/vmeste/launcher
-  cp -a ../tv/build/linux/x64/release/bundle/. staging/opt/vmeste/launcher/
+  mkdir -p staging/opt/vmeste
+  cp -a ../tv/build/linux/x64/release/bundle/. staging/opt/vmeste/
+  # унификация имени бинарника (Flutter собирает по имени проекта)
+  BIN=$(find staging/opt/vmeste -maxdepth 1 -type f -executable ! -name vmeste_tv | head -1)
+  [ -n "$BIN" ] && mv "$BIN" staging/opt/vmeste/vmeste_tv
+  [ -f staging/opt/vmeste/vmeste_tv ] || echo "WARNING: vmeste_tv не собран" >&2
 else
   echo "-- WARNING: flutter/tv не найдены, лаунчер в ISO не попадёт"
 fi
@@ -41,11 +46,11 @@ chmod +x staging/config/includes.chroot/usr/local/bin/*.sh
 
 # Пакеты для live-сессии (GUI + браузер для автоустановки)
 cat > staging/config/package-lists/vmeste.list.chroot <<'EOF'
-xorg openbox lightdm lightdm-gtk-greeter
-network-manager network-manager-gnome
+xorg openbox xinit network-manager network-manager-gnome
 parted debootstrap grub-efi-amd64 os-prober squashfs-tools
 fonts-inter curl ca-certificates
 EOF
+# display manager НЕ ставим: getty autologin -> startx -> .xinitrc
 
 echo "== 3. lb build =="
 (cd staging && sudo lb build)
