@@ -6,7 +6,7 @@ on:
       branch:
         description: 'Ветка для сборки'
         required: true
-        default: 'vmeste-os'
+        default: 'tv'
         type: string
   push:
     tags: ['os-v*']
