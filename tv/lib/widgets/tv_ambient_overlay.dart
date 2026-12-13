@@ -1,11 +1,11 @@
 // tv/lib/widgets/tv_ambient_overlay.dart
 //
-// Живые обои амбиента: aurora-градиенты + дрейфующие частицы,
-// огромные часы, погода, ближайшая смена, счётчики. Один ticker на всё.
+// Живые обои амбиента. Тяжёлый контент (CustomPaint + анимация) строится
+// ТОЛЬКО когда амбиент активен — в скрытом виде нулевая нагрузка.
 
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
-import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
@@ -36,21 +36,31 @@ class _TvAmbientOverlayState extends State<TvAmbientOverlay>
   void initState() {
     super.initState();
     AmbientService.instance.active.addListener(_onActive);
-    _clock = Timer.periodic(const Duration(seconds: 1), (_) {
+    if (AmbientService.instance.active.value) _start();
+  }
+
+  void _start() {
+    _now = DateTime.now();
+    _clock ??= Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted && AmbientService.instance.active.value) {
         setState(() => _now = DateTime.now());
       }
     });
-    if (AmbientService.instance.active.value) _c.repeat();
+    if (!_c.isAnimating) _c.repeat();
+  }
+
+  void _stop() {
+    _clock?.cancel();
+    _clock = null;
+    _c.stop();
   }
 
   void _onActive() {
     if (!mounted) return;
     if (AmbientService.instance.active.value) {
-      setState(() => _now = DateTime.now());
-      _c.repeat();
+      _start();
     } else {
-      _c.stop();
+      _stop();
     }
     setState(() {});
   }
@@ -68,75 +78,63 @@ class _TvAmbientOverlayState extends State<TvAmbientOverlay>
     final amb = AmbientService.instance;
     return ValueListenableBuilder<bool>(
       valueListenable: amb.active,
-      builder: (_, on, __) => AnimatedOpacity(
-        opacity: on ? 1 : 0,
-        duration: const Duration(milliseconds: 700),
-        curve: Curves.easeOut,
-        child: IgnorePointer(
-          ignoring: !on,
-          child: AnimatedBuilder(
-            animation: _c,
-            builder: (_, __) => Stack(
-              fit: StackFit.expand,
-              children: [
-                CustomPaint(
-                  painter: _AmbientPainter(
-                    t: _c.value * 120,
-                    particles: amb.particles,
-                  ),
-                ),
-                Container(color: Colors.black.withOpacity(0.35)),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 72, vertical: 48),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          const Icon(Icons.favorite_rounded,
-                              color: TvColors.accent, size: 26),
-                          const SizedBox(width: 10),
-                          Text('Вместе ТВ', style: TvText.cardTitle),
-                          const Spacer(),
-                          Text('амбиент', style: TvText.caption),
+      builder: (_, on, __) {
+        if (!on) return const SizedBox.shrink();
+        return AnimatedBuilder(
+          animation: _c,
+          builder: (_, __) => Stack(
+            fit: StackFit.expand,
+            children: [
+              CustomPaint(
+                painter: _AmbientPainter(t: _c.value * 120, particles: amb.particles),
+              ),
+              Container(color: Colors.black.withOpacity(0.35)),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 72, vertical: 48),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        const Icon(Icons.favorite_rounded, color: TvColors.accent, size: 26),
+                        const SizedBox(width: 10),
+                        Text('Вместе ТВ', style: TvText.cardTitle),
+                        const Spacer(),
+                        Text('амбиент', style: TvText.caption),
+                      ],
+                    ),
+                    const Spacer(),
+                    Text(
+                      DateFormat('HH:mm').format(_now),
+                      style: TvText.clock.copyWith(
+                        fontSize: 168,
+                        letterSpacing: -6,
+                        shadows: [
+                          Shadow(color: TvColors.accent.withOpacity(0.35), blurRadius: 60),
                         ],
                       ),
-                      const Spacer(),
-                      Text(
-                        DateFormat('HH:mm').format(_now),
-                        style: TvText.clock.copyWith(
-                          fontSize: 168,
-                          letterSpacing: -6,
-                          shadows: [
-                            Shadow(
-                              color: TvColors.accent.withOpacity(0.35),
-                              blurRadius: 60,
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        '${tvWeekdays[_now.weekday - 1]}, ${_now.day} ${tvMonths[_now.month - 1]}',
-                        style: TvText.date.copyWith(fontSize: 30),
-                      ),
-                      const SizedBox(height: 28),
-                      if (amb.showWeather) _weatherRow(),
-                      const Spacer(),
-                      _infoChips(),
-                      const SizedBox(height: 18),
-                      Text(
-                        'Нажми любую кнопку или двинь мышью, чтобы вернуться',
-                        style: TvText.caption.copyWith(color: TvColors.textFaint),
-                      ),
-                    ],
-                  ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      '${tvWeekdays[_now.weekday - 1]}, ${_now.day} ${tvMonths[_now.month - 1]}',
+                      style: TvText.date.copyWith(fontSize: 30),
+                    ),
+                    const SizedBox(height: 28),
+                    if (amb.showWeather) _weatherRow(),
+                    const Spacer(),
+                    _infoChips(),
+                    const SizedBox(height: 18),
+                    Text(
+                      'Нажми любую кнопку или двинь мышью, чтобы вернуться',
+                      style: TvText.caption.copyWith(color: TvColors.textFaint),
+                    ),
+                  ],
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 
@@ -248,16 +246,13 @@ class _AmbientPainter extends CustomPainter {
       );
     }
 
-    blob(size.width * 0.22, size.height * 0.30, size.width * 0.42,
-        const Color(0xFFE8A0B5), 0);
-    blob(size.width * 0.78, size.height * 0.24, size.width * 0.38,
-        const Color(0xFF6A5CFF), 2.1);
-    blob(size.width * 0.60, size.height * 0.82, size.width * 0.46,
-        const Color(0xFF2DD4BF), 4.2);
+    blob(size.width * 0.22, size.height * 0.30, size.width * 0.42, const Color(0xFFE8A0B5), 0);
+    blob(size.width * 0.78, size.height * 0.24, size.width * 0.38, const Color(0xFF6A5CFF), 2.1);
+    blob(size.width * 0.60, size.height * 0.82, size.width * 0.46, const Color(0xFF2DD4BF), 4.2);
 
     if (particles) {
       final rnd = math.Random(7);
-      final p = Paint()..color = Colors.white.withOpacity(0.35);
+      final p = Paint();
       for (var i = 0; i < 70; i++) {
         final bx = rnd.nextDouble();
         final by = rnd.nextDouble();
@@ -268,11 +263,7 @@ class _AmbientPainter extends CustomPainter {
         final r = 0.8 + rnd.nextDouble() * 1.8;
         p.color = (i % 5 == 0 ? TvColors.accent : Colors.white)
             .withOpacity(0.12 + rnd.nextDouble() * 0.3);
-        canvas.drawCircle(
-          Offset((bx + drift) * size.width, yy * size.height),
-          r,
-          p,
-        );
+        canvas.drawCircle(Offset((bx + drift) * size.width, yy * size.height), r, p);
       }
     }
   }
