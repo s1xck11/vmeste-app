@@ -26,7 +26,7 @@ cp /usr/local/bin/vmeste-os-setup.sh /mnt/usr/local/bin/ 2>/dev/null || true
 chroot /mnt bash -lc '
   echo "vmeste ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/vmeste
   useradd -m -s /bin/bash vmeste && echo "vmeste:vmeste" | chpasswd
-  bash /usr/local/bin/vmeste-os-setup.sh || true
+  VMESTE_USER=vmeste bash /usr/local/bin/vmeste-os-setup.sh || true
   grub-install --target=x86_64-efi --efi-directory=/boot/efi --bootloader-id=VmesteOS || true
   update-grub || true
 '
