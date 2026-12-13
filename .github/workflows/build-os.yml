@@ -1,0 +1,78 @@
+name: Build Vmeste OS image (ISO)
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['os-v*']
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.22.0'
+          channel: 'stable'
+          cache: true
+
+      - name: Deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build pkg-config \
+            libgtk-3-dev liblzma-dev libstdc++-12-dev \
+            live-build debootstrap isolinux syslinux-common xorriso jq
+
+      - name: Build launcher (Linux)
+        working-directory: tv
+        run: |
+          flutter config --enable-linux-desktop
+          flutter create --platforms linux --no-pub .
+          mkdir -p lib/models lib/services assets/fonts
+          cp ../lib/models/*.dart lib/models/ || true
+          cp ../lib/supabase_config.dart lib/ || true
+          cp ../lib/services/budget_service.dart lib/services/ || true
+          curl -L --fail -o assets/fonts/Inter.ttf "https://github.com/google/fonts/raw/main/ofl/inter/Inter%5Bopsz%2Cwght%5D.ttf" || true
+          flutter pub get
+          flutter build linux --release
+          mkdir -p ../os/config/includes.chroot/opt/vmeste
+          cp -a build/linux/x64/release/bundle/. ../os/config/includes.chroot/opt/vmeste/
+
+      - name: Build installer (Linux)
+        working-directory: os/installer
+        run: |
+          flutter create --platforms linux --no-pub .
+          flutter pub get
+          flutter build linux --release
+          mkdir -p ../config/includes.chroot/opt/vmeste-installer
+          cp -a build/linux/x64/release/bundle/. ../config/includes.chroot/opt/vmeste-installer/
+          cp install.sh ../config/includes.chroot/opt/vmeste-installer/
+
+      - name: Live config
+        run: |
+          cd os
+          install -Dm755 live/vmeste-live-session.sh config/includes.chroot/usr/local/bin/vmeste-live-session
+          install -Dm755 live/vmeste-os-setup.sh config/includes.chroot/opt/vmeste-installer/vmeste-os-setup.sh
+          install -Dm644 live/getty-override.conf config/includes.chroot/etc/systemd/system/getty@tty1.service.d/override.conf
+          install -Dm644 /dev/null config/includes.chroot/etc/sudoers.d/vmeste-live
+          echo "user ALL=(ALL) NOPASSWD:ALL" > config/includes.chroot/etc/sudoers.d/vmeste-live
+          install -Dm755 /dev/null config/includes.chroot/home/user/.xinitrc
+          echo "exec /usr/local/bin/vmeste-live-session" > config/includes.chroot/home/user/.xinitrc
+          echo 'if [ -z "$DISPLAY" ] && [ "$(tty)" = /dev/tty1 ]; then startx; fi' > config/includes.chroot/home/user/.bash_profile
+          sudo lb config --distribution bookworm --architectures amd64 \
+            --debian-installer live --bootloaders isolinux,syslinux,grub-efi \
+            --archive-areas "main contrib non-free non-free-firmware"
+          sudo lb build
+          sudo mv live-image-amd64.hybrid.iso ../VmesteOS.iso
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VmesteOS-iso
+          path: VmesteOS.iso
+
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/os-v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: VmesteOS.iso
