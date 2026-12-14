@@ -790,8 +790,8 @@ class _TvSettingsScreenState extends State<TvSettingsScreen> {
                       value: _autostart,
                       onChanged: _setAutostart,
                       activeColor: TvColors.accent,
-                      title: Text('Запускать вместе с Windows', style: TvText.body),
-                      subtitle: Text('Ярлык в папке автозагрузки', style: TvText.caption),
+                      title: Text('Запускать вместе с системой', style: TvText.body),
+                      subtitle: Text('Автозапуск лаунчера при входе', style: TvText.caption),
                     ),
                   ),
                   const SizedBox(height: 12),
@@ -799,10 +799,14 @@ class _TvSettingsScreenState extends State<TvSettingsScreen> {
                     children: [
                       TvDialogButton(
                         label: 'Свернуть лаунчер',
+                        onTap: () {
+                          windowManager.setFullScreen(false);
+                          windowManager.minimize();
+                        },
                       ),
                       const SizedBox(width: 10),
                       TvDialogButton(
-                        label: 'Выйти в Windows',
+                        label: 'Выйти из лаунчера',
                         danger: true,
                         onTap: () => showExitDialog(context),
                       ),

@@ -1,10 +1,9 @@
 // tv/lib/services/tiles_service.dart
 //
-// Редактируемые плитки лаунчера:
-// - web         → сайт ВНУТРИ лаунчера (WebView2 = движок Edge)
-// - webExternal → сайт в настоящем Edge (для DRM: Netflix, Кинопоиск)
-// - app         → .exe, .lnk, файл или папка обычным окном
-// - embed       → окно .exe ВНУТРИ лаунчера (SetParent)
+// Редактируемые плитки шелла Вместе OS:
+// - web / webExternal → сайт во внешнем браузере (url_launcher / xdg-open)
+// - app               → файл или папка через xdg-open
+// - embed             →抛弃ено (встраивание окон — фича Windows-клиента)
 //
 // Хранятся в Hive, переживают перезапуск.
 
@@ -133,9 +132,9 @@ class TilesService extends ChangeNotifier {
           order: 3,
         ),
         TvTile(
-          id: 'pc',
-          title: 'Этот компьютер',
-          target: 'shell:MyComputerFolder',
+          id: 'files',
+          title: 'Файлы',
+          target: '',
           kind: TvTileKind.app,
           iconKey: 'folder',
           colorIndex: 7,
@@ -208,44 +207,40 @@ class TilesService extends ChangeNotifier {
 
   // ---------- ЗАПУСК ----------
 
-  /// Запуск плитки. web и embed обрабатывает UI (открывает свои экраны).
-  /// Возвращает текст ошибки или null.
+  /// Запуск плитки. В Вместе OS все ссылки открываются во внешнем браузере,
+  /// файлы/папки — через xdg-open. Возвращает текст ошибки или null.
   Future<String?> launch(TvTile tile) async {
     switch (tile.kind) {
       case TvTileKind.web:
-      case TvTileKind.embed:
-        return null;
       case TvTileKind.webExternal:
-        return _openInEdge(tile.target);
+        return _openUrl(tile.target);
       case TvTileKind.app:
         return _openPath(tile.target);
+      case TvTileKind.embed:
+        return 'Встраивание окон недоступно в Вместе OS';
     }
   }
 
-  Future<String?> _openInEdge(String url) async {
-    const edgePaths = [
-      r'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe',
-      r'C:\Program Files\Microsoft\Edge\Application\msedge.exe',
-    ];
-    for (final p in edgePaths) {
-      if (File(p).existsSync()) {
-        try {
-          await Process.start(p, [url], mode: ProcessStartMode.detached);
-          return null;
-        } catch (_) {}
-      }
-    }
+  Future<String?> _openUrl(String url) async {
     try {
-      await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
-      return null;
+      final ok = await launchUrl(Uri.parse(url),
+          mode: LaunchMode.externalApplication);
+      return ok ? null : 'Не удалось открыть браузер';
     } catch (_) {
       return 'Не удалось открыть браузер';
     }
   }
 
   Future<String?> _openPath(String path) async {
+    var p = path.trim();
+    if (p.isEmpty || p.startsWith('shell:') || p == '~') {
+      p = Platform.environment['HOME'] ?? '/';
+    } else if (p.startsWith('~/')) {
+      final home = Platform.environment['HOME'];
+      p = home != null ? '$home/${p.substring(2)}' : p;
+    }
     try {
-      await Process.start('explorer.exe', [path],
+      await Process.start('xdg-open', [p],
           mode: ProcessStartMode.detached);
       return null;
     } catch (_) {

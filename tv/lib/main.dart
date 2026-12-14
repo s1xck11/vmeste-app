@@ -103,7 +103,7 @@ Future<void> showExitDialog(BuildContext context) async {
     builder: (ctx) => AlertDialog(
       backgroundColor: TvColors.cardHi,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-      title: Text('Выйти в Windows?', style: TvText.cardTitle),
+      title: Text('Выйти из лаунчера?', style: TvText.cardTitle),
       content: Text(
         'Лаунчер закроется, и ты увидишь обычный рабочий стол.',
         style: TvText.bodyDim,

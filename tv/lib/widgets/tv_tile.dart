@@ -108,7 +108,7 @@ class _TvTileWidgetState extends State<TvTileWidget> {
                         borderRadius: BorderRadius.circular(8),
                       ),
                       child: Text(
-                        widget.tile.kind == TvTileKind.webExternal ? 'Edge' : 'Windows',
+                        widget.tile.kind == TvTileKind.app ? 'Прил' : 'Веб',
                         style: TvText.caption.copyWith(color: Colors.white),
                       ),
                     ),

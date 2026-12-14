@@ -19,12 +19,11 @@ import '../services/update_service.dart';
 import '../services/wallpaper_service.dart';
 import '../services/weather_service.dart';
 import '../theme/tv_theme.dart';
+import '../utils/tv_helpers.dart';
 import '../widgets/tv_focusable.dart';
 import '../widgets/tv_tile.dart';
 import '../widgets/tv_widget_cards.dart';
-import 'tv_browser_screen.dart';
 import 'tv_detail_screen.dart';
-import 'tv_embed_screen.dart';
 import 'tv_settings_screen.dart';
 
 class TvHomeScreen extends StatefulWidget {
@@ -82,28 +81,10 @@ class _TvHomeScreenState extends State<TvHomeScreen> {
   }
 
   Future<void> _launch(TvTile tile) async {
-    if (tile.kind == TvTileKind.web) {
-      if (!mounted) return;
-      SoundService.instance.open();
-      Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (_) => TvBrowserScreen(url: tile.target, title: tile.title),
-        ),
-      );
-      return;
-    }
-    if (tile.kind == TvTileKind.embed) {
-      if (!mounted) return;
-      SoundService.instance.open();
-      Navigator.push(
-        context,
-        MaterialPageRoute(builder: (_) => TvEmbedScreen(tile: tile)),
-      );
-      return;
-    }
+    SoundService.instance.open();
     final err = await tiles.launch(tile);
-    if (err != null && mounted) {
+    if (!mounted) return;
+    if (err != null) {
       SoundService.instance.error();
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(

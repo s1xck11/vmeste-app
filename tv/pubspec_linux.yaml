@@ -1,5 +1,5 @@
 name: vmeste_tv
-description: Вместе ТВ — лаунчер для телевизора на Windows (задачи, покупки, смены, бюджет)
+description: Вместе OS — шелл-лаунчер (задачи, покупки, смены, бюджет)
 publish_to: 'none'
 version: 1.0.0+1
 
@@ -20,14 +20,11 @@ dependencies:
   uuid: ^4.4.0
   http: ^1.2.1
 
-  # Геймпад через XInput (dart:ffi)
+  # Геймпад (dart:ffi) — evdev на Linux
   ffi: ^2.1.0
 
-  # Окно лаунчера: fullscreen-киоск (0.3.9 — под Flutter 3.22)
-
-
-  # Edge внутри лаунчера (WebView2)
-
+  # Окно лаунчера: fullscreen-киоск (работает на Linux)
+  window_manager: 0.3.9
 
   # Открытие ссылок во внешнем браузере
   url_launcher: ^6.3.0
@@ -38,7 +35,7 @@ dependencies:
   # Звуки интерфейса
   audioplayers: 6.1.0
 
-  # Версия exe для автообновления
+  # Версия для автообновления
   package_info_plus: 8.0.0
 
 dev_dependencies:

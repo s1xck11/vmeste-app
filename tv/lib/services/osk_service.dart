@@ -78,8 +78,8 @@ class OskService extends ChangeNotifier {
     HintsService.instance.context([
       'Крестовина / стик — по клавишам',
       'A — нажать, B — скрыть',
-      'MODE — сайт / Windows',
-      system ? 'WIN печатает в активное окно' : 'САЙТ печатает в поле страницы',
+      'MODE — сайт / система',
+      system ? 'Система: в активное поле' : 'Сайт: в поле страницы',
     ]);
   }
 

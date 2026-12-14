@@ -14,7 +14,7 @@ echo "== 1. Подготовка артефактов =="
 # Единый путь бинарника в системе: /opt/vmeste/vmeste_tv
 if [ -d ../tv ] && command -v flutter >/dev/null; then
   echo "-- сборка TV-лаунчера (flutter linux)"
-  (cd ../tv && flutter pub get && flutter build linux --release)
+  bash build-launcher.sh
   mkdir -p staging/opt/vmeste
   cp -a ../tv/build/linux/x64/release/bundle/. staging/opt/vmeste/
   # унификация имени бинарника (Flutter собирает по имени проекта)

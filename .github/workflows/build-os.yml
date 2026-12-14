@@ -34,19 +34,15 @@ jobs:
             live-build debootstrap isolinux syslinux-common xorriso jq squashfs-tools \
             debian-archive-keyring
 
-      # ── ЗАГЛУШКА лаунчера (реальный tv/ не компилируется на Linux, чиним отдельно) ──
-      - name: Build launcher (Linux) -> /opt/vmeste/vmeste_tv [STUB]
-        working-directory: os/launcher_stub
+      # ── Реальный лаунчер Вместе OS (tv/) ──
+      - name: Build launcher (Linux) -> /opt/vmeste/vmeste_tv
         run: |
-          flutter config --enable-linux-desktop
-          flutter create --platforms linux --no-pub .
-          flutter pub get
-          flutter build linux --release
-          mkdir -p ../config/includes.chroot/opt/vmeste
-          cp -a build/linux/x64/release/bundle/. ../config/includes.chroot/opt/vmeste/
-          BIN=$(find ../config/includes.chroot/opt/vmeste -maxdepth 1 -type f -executable ! -name vmeste_tv | head -1)
-          [ -n "$BIN" ] && mv "$BIN" ../config/includes.chroot/opt/vmeste/vmeste_tv || true
-          test -f ../config/includes.chroot/opt/vmeste/vmeste_tv
+          bash os/build-launcher.sh
+          mkdir -p os/config/includes.chroot/opt/vmeste
+          cp -a tv/build/linux/x64/release/bundle/. os/config/includes.chroot/opt/vmeste/
+          BIN=$(find os/config/includes.chroot/opt/vmeste -maxdepth 1 -type f -executable ! -name vmeste_tv | head -1)
+          [ -n "$BIN" ] && mv "$BIN" os/config/includes.chroot/opt/vmeste/vmeste_tv || true
+          test -f os/config/includes.chroot/opt/vmeste/vmeste_tv
 
       - name: Build installer (Linux)
         working-directory: os/installer
