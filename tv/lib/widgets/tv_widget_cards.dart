@@ -59,9 +59,16 @@ class _CardShell extends StatelessWidget {
                     Text(title, style: TvText.cardTitle),
                     const Spacer(),
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                      decoration: BoxDecoration(color: TvColors.cardHi, borderRadius: BorderRadius.circular(20)),
-                      child: Text(badge, style: TvText.caption),
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+                      decoration: BoxDecoration(
+                        color: iconColor.withOpacity(0.16),
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(color: iconColor.withOpacity(0.35)),
+                      ),
+                      child: Text(
+                        badge,
+                        style: TvText.caption.copyWith(color: iconColor, fontWeight: FontWeight.w600),
+                      ),
                     ),
                   ],
                 ),

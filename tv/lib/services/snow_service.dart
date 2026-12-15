@@ -146,7 +146,7 @@ class SnowPile extends StatelessWidget {
         if (!s.enabled) return const SizedBox.shrink();
         final h = s.pile(id);
         return Positioned(
-          left: 0, right: 0, top: -2,
+          left: 0, right: 0, top: 0,
           height: 26 + h * 40,
           child: IgnorePointer(
             child: CustomPaint(
@@ -167,24 +167,31 @@ class _PilePainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     if (h <= 0.001) return;
-    final amp = 4 + h * 14;
-    final base = size.height - 2;
-    final path = Path()..moveTo(0, base);
-    final steps = 10;
-    for (var i = 0; i <= steps; i++) {
+    // Клип под скруглённые верхние углы — чтобы снег не вылезал за округление.
+    canvas.clipRRect(RRect.fromRectAndCorners(
+      Offset.zero & size,
+      topLeft: Radius.circular(radius),
+      topRight: Radius.circular(radius),
+    ));
+    // Снежная шапка, прилегающая к верхней грани: плоский верх (y=0), волнистый низ.
+    final depth = 10 + h * 20;
+    final amp = 3 + h * 7;
+    final path = Path()..moveTo(0, 0);
+    path.lineTo(size.width, 0);
+    const steps = 18;
+    for (var i = steps; i >= 0; i--) {
       final x = size.width * i / steps;
-      final y = base - (amp * (0.5 + 0.5 * math.sin(i * 1.3 + h * 6)));
+      final y = depth + amp * math.sin(i * 0.7 + h * 5) + amp * 0.5 * math.sin(i * 1.9);
       path.lineTo(x, y);
     }
-    path.lineTo(size.width, base);
     path.close();
     canvas.drawPath(
       path,
       Paint()
         ..shader = ui.Gradient.linear(
-          Offset(0, base - amp),
-          Offset(0, base),
-          [Colors.white, const Color(0xFFDCEAF7)],
+          Offset(0, 0),
+          Offset(0, depth + amp),
+          [Colors.white, const Color(0xFFE3EEF9)],
         ),
     );
   }

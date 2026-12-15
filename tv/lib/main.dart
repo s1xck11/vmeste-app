@@ -16,12 +16,15 @@ import 'package:window_manager/window_manager.dart';
 import 'screens/tv_home_screen.dart';
 import 'screens/tv_setup_screen.dart';
 import 'services/ambient_service.dart';
+import 'services/app_library_service.dart';
 import 'services/embed_service.dart';
+import 'services/festive_service.dart';
 import 'services/gamepad_service.dart';
 import 'services/hints_service.dart';
 import 'services/input_service.dart';
 import 'services/osk_service.dart';
 import 'services/sound_service.dart';
+import 'services/snow_service.dart';
 import 'services/tiles_service.dart';
 import 'services/tv_sync_service.dart';
 import 'services/update_service.dart';
@@ -33,6 +36,7 @@ import 'widgets/osk_panel.dart';
 import 'widgets/tv_ambient_overlay.dart';
 import 'widgets/tv_focusable.dart';
 import 'widgets/tv_gamepad_gate.dart';
+import 'widgets/tv_garland_overlay.dart';
 import 'widgets/tv_hints_overlay.dart';
 import 'widgets/tv_pointer_overlay.dart';
 
@@ -55,8 +59,11 @@ Future<void> main() async {
   InputService.instance.sensitivity = (speed as num).toDouble();
 
   await tiles.init();
+  unawaited(AppLibraryService.instance.scan());
   await WallpaperService.instance.init();
   await SoundService.instance.init();
+  await SnowService.instance.init();
+  await FestiveService.instance.init();
   await WeatherService.instance.init();
   await AmbientService.instance.init();
   await UpdateService.instance.init();
@@ -146,8 +153,15 @@ class VmesteTvApp extends StatelessWidget {
       ),
       home: AnimatedBuilder(
         animation: sync,
-        builder: (_, __) =>
-            sync.hasGroup ? const TvHomeScreen() : const TvSetupScreen(),
+        builder: (_, __) {
+          // VMESTE_FORCE_HOME=1 — визуальный тест главного экрана без
+          // подключения к группе (в проде переменная не ставится → обычный
+          // поток: hasGroup ? Home : Setup).
+          final force = Platform.environment['VMESTE_FORCE_HOME'] == '1';
+          return (force || sync.hasGroup)
+              ? const TvHomeScreen()
+              : const TvSetupScreen();
+        },
       ),
       builder: (context, child) {
         return ScrollConfiguration(
@@ -172,6 +186,8 @@ class VmesteTvApp extends StatelessWidget {
                     fit: StackFit.expand,
                     children: [
                       child ?? const SizedBox.shrink(),
+                      const SnowLayer(),
+                      const TvGarlandOverlay(),
                       const TvAmbientOverlay(),
                       const TvHintsOverlay(),
                       const TvPointerOverlay(),

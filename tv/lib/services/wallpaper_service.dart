@@ -11,6 +11,8 @@ import 'package:flutter/material.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:path_provider/path_provider.dart';
 
+import 'festive_service.dart';
+
 class WallpaperPreset {
   final String name;
   final List<Color> colors;
@@ -96,45 +98,84 @@ class WallpaperService extends ChangeNotifier {
 
   Widget background({required Widget child}) {
     return AnimatedBuilder(
-      animation: this,
-      builder: (_, __) => Stack(
-        fit: StackFit.expand,
-        children: [
-          if (mode == 'image' && imagePath != null)
-            Image.file(
-              File(imagePath!),
-              fit: BoxFit.cover,
-              errorBuilder: (_, __, ___) => _presetBg(),
-            )
-          else
-            _presetBg(),
-          if (blur)
-            Positioned.fill(
-              child: ClipRect(
-                child: BackdropFilter(
-                  filter: ui.ImageFilter.blur(sigmaX: 6, sigmaY: 6),
-                  child: const SizedBox.shrink(),
+      animation: FestiveService.instance,
+      builder: (_, __) {
+        final festive = FestiveService.instance.enabled;
+        return AnimatedBuilder(
+          animation: this,
+          builder: (_, __) => Stack(
+            fit: StackFit.expand,
+            children: [
+              if (festive)
+                _festiveBg()
+              else if (mode == 'image' && imagePath != null)
+                Image.file(
+                  File(imagePath!),
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, __, ___) => _presetBg(),
+                )
+              else
+                _presetBg(),
+              if (blur)
+                Positioned.fill(
+                  child: ClipRect(
+                    child: BackdropFilter(
+                      filter: ui.ImageFilter.blur(sigmaX: 6, sigmaY: 6),
+                      child: const SizedBox.shrink(),
+                    ),
+                  ),
+                ),
+              Positioned.fill(
+                child: Container(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: festive
+                          ? const [
+                              Color(0x4D000000),
+                              Color(0x26000000),
+                              Color(0x59000000),
+                            ]
+                          : [
+                              Colors.black.withOpacity(dim * 0.8),
+                              Colors.black.withOpacity(dim),
+                              Colors.black.withOpacity((dim + 0.15).clamp(0.0, 0.95)),
+                            ],
+                    ),
+                  ),
                 ),
               ),
-            ),
-          Positioned.fill(
-            child: Container(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [
-                    Colors.black.withOpacity(dim * 0.8),
-                    Colors.black.withOpacity(dim),
-                    Colors.black.withOpacity((dim + 0.15).clamp(0.0, 0.95)),
-                  ],
-                ),
-              ),
+              child,
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  /// Праздничный красный фон с тёпкими световыми пятнами (боке-огни).
+  Widget _festiveBg() {
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        Container(
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                Color(0xFF4A0E1C),
+                Color(0xFF6B1424),
+                Color(0xFF360A12),
+              ],
             ),
           ),
-          child,
-        ],
-      ),
+        ),
+        Positioned.fill(
+          child: CustomPaint(painter: _FestiveGlowPainter()),
+        ),
+      ],
     );
   }
 
@@ -166,4 +207,27 @@ class WallpaperService extends ChangeNotifier {
       ),
     );
   }
+}
+
+class _FestiveGlowPainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    void glow(double cx, double cy, double r, Color c) {
+      canvas.drawCircle(
+        Offset(cx, cy),
+        r,
+        Paint()
+          ..shader = RadialGradient(colors: [c, Colors.transparent])
+              .createShader(Rect.fromCircle(center: Offset(cx, cy), radius: r)),
+      );
+    }
+
+    glow(size.width * 0.15, size.height * 0.10, size.width * 0.34, const Color(0x30FFF3D6));
+    glow(size.width * 0.86, size.height * 0.18, size.width * 0.30, const Color(0x28FF8A8A));
+    glow(size.width * 0.50, size.height * 0.96, size.width * 0.40, const Color(0x30FFF59D));
+    glow(size.width * 0.78, size.height * 0.88, size.width * 0.24, const Color(0x28FFD54F));
+  }
+
+  @override
+  bool shouldRepaint(covariant _FestiveGlowPainter old) => false;
 }

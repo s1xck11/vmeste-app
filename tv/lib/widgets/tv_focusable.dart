@@ -96,8 +96,8 @@ class _TvFocusableState extends State<TvFocusable> {
                           width: TvSpace.focusBorder,
                         ),
                         boxShadow: [
-                          BoxShadow(color: TvColors.accent.withOpacity(0.28), blurRadius: 22, spreadRadius: 1),
-                          BoxShadow(color: Colors.black.withOpacity(0.55), blurRadius: 26, spreadRadius: 2),
+                          BoxShadow(color: TvColors.accent.withOpacity(0.16), blurRadius: 16, spreadRadius: 0),
+                          BoxShadow(color: Colors.black.withOpacity(0.5), blurRadius: 24, spreadRadius: 1),
                         ],
                       ),
                     ),
@@ -201,10 +201,17 @@ class TvSectionTitle extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 14, left: 4),
+      padding: const EdgeInsets.only(bottom: 16, left: 4),
       child: Row(
         children: [
-          Text(text, style: TvText.rowTitle),
+          Text(
+            text,
+            style: TvText.rowTitle.copyWith(
+              fontSize: 30,
+              fontWeight: FontWeight.w700,
+              letterSpacing: -0.5,
+            ),
+          ),
           if (trailing != null) ...[const Spacer(), trailing!],
         ],
       ),

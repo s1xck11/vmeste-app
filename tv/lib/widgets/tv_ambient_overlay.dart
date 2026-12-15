@@ -89,7 +89,7 @@ class _TvAmbientOverlayState extends State<TvAmbientOverlay>
               CustomPaint(
                 painter: _AmbientPainter(t: _c.value * 120, particles: amb.particles),
               ),
-              Container(color: Colors.black.withOpacity(0.35)),
+              Container(color: Colors.black.withOpacity(0.28)),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 72, vertical: 48),
                 child: Column(
@@ -222,13 +222,14 @@ class _AmbientPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final rect = Offset.zero & size;
+    // Глубокий насыщенный фон — «ночное сияние» вместо плоской темной пелены.
     canvas.drawRect(
       rect,
       Paint()
         ..shader = ui.Gradient.linear(
           Offset.zero,
           Offset(size.width, size.height),
-          [const Color(0xFF07080F), const Color(0xFF101430), const Color(0xFF1A0B14)],
+          [const Color(0xFF0A0A1F), const Color(0xFF151038), const Color(0xFF2A0D1E)],
         ),
     );
 
@@ -242,14 +243,16 @@ class _AmbientPainter extends CustomPainter {
           ..shader = ui.Gradient.radial(
             Offset(x, y),
             r,
-            [c.withOpacity(0.30), Colors.transparent],
+            [c.withOpacity(0.45), Colors.transparent],
           ),
       );
     }
 
-    blob(size.width * 0.22, size.height * 0.30, size.width * 0.42, const Color(0xFFE8A0B5), 0);
-    blob(size.width * 0.78, size.height * 0.24, size.width * 0.38, const Color(0xFF6A5CFF), 2.1);
-    blob(size.width * 0.60, size.height * 0.82, size.width * 0.46, const Color(0xFF2DD4BF), 4.2);
+    // Яркие аврора-пятна (4 вместо 3) — заставка не выглядит «прозрачной».
+    blob(size.width * 0.22, size.height * 0.30, size.width * 0.46, const Color(0xFFE8A0B5), 0);
+    blob(size.width * 0.78, size.height * 0.24, size.width * 0.42, const Color(0xFF6A5CFF), 2.1);
+    blob(size.width * 0.60, size.height * 0.82, size.width * 0.50, const Color(0xFF2DD4BF), 4.2);
+    blob(size.width * 0.45, size.height * 0.55, size.width * 0.36, const Color(0xFFF59E0B), 5.3);
 
     if (particles) {
       final rnd = math.Random(7);
@@ -267,6 +270,17 @@ class _AmbientPainter extends CustomPainter {
         canvas.drawCircle(Offset((bx + drift) * size.width, yy * size.height), r, p);
       }
     }
+
+    // Винье: затемнённые края — глубина и фокус на контенте (левее центра).
+    canvas.drawRect(
+      rect,
+      Paint()
+        ..shader = ui.Gradient.radial(
+          Offset(size.width * 0.40, size.height * 0.50),
+          size.width * 0.78,
+          [Colors.transparent, Colors.black.withOpacity(0.55)],
+        ),
+    );
   }
 
   @override

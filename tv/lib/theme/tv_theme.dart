@@ -99,21 +99,69 @@ class TvSpace {
 }
 
 class TvDecor {
+  /// Карточка с глубиной: лёгкий диагональный градиент, слоистая тень,
+  /// на фокусе — белая рамка + розовое свечение акцента.
   static BoxDecoration card({
     bool focused = false,
     Color? color,
     double radius = TvSpace.cardRadius,
   }) {
+    final base = color ?? TvColors.card;
     return BoxDecoration(
-      color: color ?? TvColors.card,
+      gradient: LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [
+          Color.alphaBlend(Colors.white.withOpacity(0.04), base),
+          base,
+          Color.alphaBlend(Colors.black.withOpacity(0.14), base),
+        ],
+        stops: const [0.0, 0.55, 1.0],
+      ),
       borderRadius: BorderRadius.circular(radius),
       border: Border.all(
-        color: focused ? TvColors.focus : Colors.transparent,
-        width: TvSpace.focusBorder,
+        color: focused ? TvColors.focus : Colors.white.withOpacity(0.06),
+        width: focused ? TvSpace.focusBorder : 1,
       ),
-      boxShadow: focused
-          ? [BoxShadow(color: Colors.black.withOpacity(0.65), blurRadius: 28, spreadRadius: 2)]
-          : null,
+      boxShadow: [
+        BoxShadow(
+          color: Colors.black.withOpacity(0.4),
+          blurRadius: 24,
+          spreadRadius: -4,
+          offset: const Offset(0, 10),
+        ),
+        if (focused)
+          BoxShadow(
+            color: TvColors.accent.withOpacity(0.28),
+            blurRadius: 38,
+            spreadRadius: 1,
+          ),
+      ],
+    );
+  }
+
+  /// Стеклянная панель для пилюль/оверлеев (погода, подсказки).
+  static BoxDecoration glass({double radius = 16, Color? tint}) {
+    final base = (tint ?? TvColors.card).withOpacity(0.5);
+    return BoxDecoration(
+      gradient: LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [
+          Color.alphaBlend(Colors.white.withOpacity(0.08), base),
+          base,
+        ],
+      ),
+      borderRadius: BorderRadius.circular(radius),
+      border: Border.all(color: Colors.white.withOpacity(0.10), width: 1),
+      boxShadow: [
+        BoxShadow(
+          color: Colors.black.withOpacity(0.3),
+          blurRadius: 20,
+          spreadRadius: -2,
+          offset: const Offset(0, 8),
+        ),
+      ],
     );
   }
 }

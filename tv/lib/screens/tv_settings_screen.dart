@@ -11,6 +11,7 @@ import 'package:window_manager/window_manager.dart';
 
 import '../main.dart' show sync, tiles, showExitDialog;
 import '../services/ambient_service.dart';
+import '../services/app_library_service.dart';
 import '../services/gamepad_service.dart';
 import '../services/hints_service.dart';
 import '../services/sound_service.dart';
@@ -812,8 +813,44 @@ class _TvSettingsScreenState extends State<TvSettingsScreen> {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 24),
-                  Text('Вместе ТВ • 1.3 • синк только чтение', style: TvText.caption),
+                  const SizedBox(height: 32),
+
+                  const TvSectionTitle('Питание'),
+                  Container(
+                    padding: const EdgeInsets.all(18),
+                    decoration: TvDecor.card(radius: 14),
+                    child: Row(
+                      children: [
+                        TvDialogButton(
+                          label: 'Выключить',
+                          danger: true,
+                          onTap: () => _confirmPower(true),
+                        ),
+                        const SizedBox(width: 10),
+                        TvDialogButton(
+                          label: 'Перезагрузить',
+                          onTap: () => _confirmPower(false),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 32),
+
+                  const TvSectionTitle('О системе'),
+                  Container(
+                    padding: const EdgeInsets.all(18),
+                    decoration: TvDecor.card(radius: 14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        _aboutRow('Система', 'Together OS'),
+                        _aboutRow('Версия лаунчера', '1.3'),
+                        _aboutRow('Приложений установлено', '${AppLibraryService.instance.apps.length}'),
+                        _aboutRow('Синк', sync.isOnline ? 'онлайн' : 'офлайн'),
+                        _aboutRow('Данные', 'только чтение'),
+                      ],
+                    ),
+                  ),
                   const SizedBox(height: 32),
                 ],
               ),
@@ -823,6 +860,53 @@ class _TvSettingsScreenState extends State<TvSettingsScreen> {
       ),
     );
   }
+
+  Future<void> _confirmPower(bool powerOff) async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: TvColors.cardHi,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: Text(
+          powerOff ? 'Выключить Together OS?' : 'Перезагрузить Together OS?',
+          style: TvText.cardTitle,
+        ),
+        content: Text(
+          powerOff
+              ? 'Система выключится, все приложения закроются.'
+              : 'Система перезагрузится.',
+          style: TvText.bodyDim,
+        ),
+        actions: [
+          TvDialogButton(label: 'Отмена', onTap: () => Navigator.pop(ctx, false)),
+          TvDialogButton(
+            label: powerOff ? 'Выключить' : 'Перезагрузить',
+            danger: true,
+            onTap: () => Navigator.pop(ctx, true),
+          ),
+        ],
+      ),
+    );
+    if (confirm != true) return;
+    // -h = poweroff, -r = reboot. На реальном ОС нужны root-права (sudoers/polkit).
+    try {
+      await Process.start('shutdown', [powerOff ? '-h' : '-r', 'now'],
+          mode: ProcessStartMode.detached);
+    } catch (_) {
+      _snack('Не удалось выполнить — нужны права');
+    }
+  }
+
+  Widget _aboutRow(String label, String value) => Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: Row(
+          children: [
+            Text(label, style: TvText.caption),
+            const Spacer(),
+            Text(value, style: TvText.body),
+          ],
+        ),
+      );
 
   Widget _tileRow(TvTile t) {
     final g = TilesService.gradients[t.colorIndex % TilesService.gradients.length];
