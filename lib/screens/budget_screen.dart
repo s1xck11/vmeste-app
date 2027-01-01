@@ -6,6 +6,7 @@ import '../models/transaction.dart';
 import '../models/budget_category.dart';
 import '../models/bank.dart';
 import '../models/debt.dart';
+import '../models/goal.dart';
 import '../services/storage_service.dart';
 import '../services/sync_service.dart';
 import '../services/theme_service.dart';
@@ -14,11 +15,13 @@ import '../widgets/modern_app_bar.dart';
 import '../widgets/add_transaction_modal.dart';
 import '../widgets/add_income_modal.dart';
 import '../widgets/add_transfer_modal.dart';
+import '../widgets/add_goal_modal.dart';
 import 'banks_editor_screen.dart';
 import 'recurring_payments_screen.dart';
 import 'budget_categories_editor_screen.dart';
 import 'debts_screen.dart';
 import 'debt_detail_screen.dart';
+import 'goals_screen.dart';
 
 class BudgetScreen extends StatefulWidget {
   final StorageService storage;
@@ -46,11 +49,18 @@ class BudgetScreenState extends State<BudgetScreen> {
   List<Bank> _banks = [];
   String? _displayBankId;
 
-  // Сводка по долгам для входной карточки
+  // Сводка по долгам
   double _debtTotal = 0;
   int _debtCount = 0;
   DateTime? _freedomMonth;
   bool _debtNever = false;
+
+  // Сводка по целям
+  int _goalCount = 0;
+  double _goalSavedTotal = 0;
+  double _goalTargetTotal = 0;
+  Goal? _nearestGoal;
+  double _nearestSaved = 0;
 
   static const _monthNamesFull = [
     'Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь',
@@ -86,6 +96,7 @@ class BudgetScreenState extends State<BudgetScreen> {
         widget.storage.walletDisplayBankId = null;
       }
       _recomputeDebts();
+      _recomputeGoals();
     });
   }
 
@@ -125,6 +136,47 @@ class BudgetScreenState extends State<BudgetScreen> {
     _debtNever = plan.neverEnds;
   }
 
+  void _recomputeGoals() {
+    final goals = widget.storage.goals.where((g) => !g.archived).toList();
+    _goalCount = goals.length;
+    _goalSavedTotal = 0;
+    _goalTargetTotal = 0;
+    _nearestGoal = null;
+    _nearestSaved = 0;
+
+    DateTime? nearestDate;
+    Goal? fallback;
+    double fallbackSaved = 0;
+
+    for (final g in goals) {
+      final saved = widget.storage.goalSavedAmount(g);
+      _goalSavedTotal += saved;
+      _goalTargetTotal += g.targetAmount;
+      final remaining = g.targetAmount - saved;
+      if (remaining <= 0.01) continue;
+
+      if (g.deadline != null && g.deadline!.isNotEmpty) {
+        final d = DateTime.tryParse(g.deadline!);
+        if (d != null) {
+          if (nearestDate == null || d.isBefore(nearestDate)) {
+            nearestDate = d;
+            _nearestGoal = g;
+            _nearestSaved = saved;
+          }
+          continue;
+        }
+      }
+      if (fallback == null) {
+        fallback = g;
+        fallbackSaved = saved;
+      }
+    }
+    if (_nearestGoal == null && fallback != null) {
+      _nearestGoal = fallback;
+      _nearestSaved = fallbackSaved;
+    }
+  }
+
   Future<void> _refresh() async {
     await widget.sync.forcePullNow();
     _load();
@@ -141,8 +193,6 @@ class BudgetScreenState extends State<BudgetScreen> {
   double get _incomes => _monthTransactions.where((t) => t.type == 'income').fold(0.0, (s, t) => s + t.amount);
   double get _expenses => _monthTransactions.where((t) => t.type == 'expense').fold(0.0, (s, t) => s + t.amount);
 
-  /// Единый источник истины: учитывает income/expense/transfer
-  /// и новые типы (debt_payment, goal_deposit, goal_withdraw).
   double _bankBalance(String bankId) => widget.storage.bankBalance(bankId);
 
   double get _totalBanksBalance {
@@ -195,8 +245,6 @@ class BudgetScreenState extends State<BudgetScreen> {
     });
   }
 
-  // ==================== ФОРМАТ ====================
-
   String _money(num v) {
     final neg = v < 0;
     final s = v.abs().round().toString();
@@ -208,7 +256,6 @@ class BudgetScreenState extends State<BudgetScreen> {
     return '${neg ? '−' : ''}$buf';
   }
 
-  // ==================== ПУБЛИЧНЫЕ МЕТОДЫ ДЛЯ FAB ====================
   void openAddModal() => _openAddExpenseModal();
   void openAddIncomeModal() => _openAddIncomeModal();
   void openAddTransferModal() => _openAddTransferModal();
@@ -267,7 +314,6 @@ class BudgetScreenState extends State<BudgetScreen> {
   }
 
   void _openEditModal(Transaction t) {
-    // Новые типы редактируются в своих экранах
     if (t.type == 'debt_payment') {
       final id = t.debtId;
       if (id == null) {
@@ -391,7 +437,9 @@ class BudgetScreenState extends State<BudgetScreen> {
                         color: meta.color.withOpacity(0.14),
                         borderRadius: BorderRadius.circular(14),
                       ),
-                      child: Icon(meta.icon, color: meta.color, size: 22),
+                      child: meta.icon != null
+                          ? Icon(meta.icon, color: meta.color, size: 22)
+                          : Text(meta.emoji ?? '📦', style: const TextStyle(fontSize: 20, height: 1.0)),
                     ),
                     const SizedBox(width: 14),
                     Expanded(
@@ -466,6 +514,12 @@ class BudgetScreenState extends State<BudgetScreen> {
     )).then((_) => _load());
   }
 
+  void _openGoals() {
+    Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => GoalsScreen(storage: widget.storage, sync: widget.sync),
+    )).then((_) => _load());
+  }
+
   void _setDisplayBank(String? id) {
     setState(() => _displayBankId = id);
     widget.storage.walletDisplayBankId = id;
@@ -529,7 +583,7 @@ class BudgetScreenState extends State<BudgetScreen> {
                   const SizedBox(height: 16),
                   _buildBanksList(cs),
                   const SizedBox(height: 16),
-                  _buildDebtsEntry(cs),
+                  _buildEntriesRow(cs),
                   const SizedBox(height: 20),
                   _buildTabs(cs),
                   const SizedBox(height: 16),
@@ -546,7 +600,18 @@ class BudgetScreenState extends State<BudgetScreen> {
     );
   }
 
-  // ==================== ВХОД В ДОЛГИ ====================
+  // ==================== МИНИ-КАРТОЧКИ ВХОДЫ ====================
+
+  Widget _buildEntriesRow(ColorScheme cs) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Expanded(child: _buildDebtsEntry(cs)),
+        const SizedBox(width: 12),
+        Expanded(child: _buildGoalsEntry(cs)),
+      ],
+    );
+  }
 
   Widget _buildDebtsEntry(ColorScheme cs) {
     final hasDebts = _debtCount > 0;
@@ -554,22 +619,68 @@ class BudgetScreenState extends State<BudgetScreen> {
 
     String subtitle;
     if (!hasDebts) {
-      subtitle = 'Долгов нет — можно добавить для расчёта';
+      subtitle = 'Долгов нет';
     } else if (_debtNever) {
-      subtitle = 'Платежа не хватает — долг не закрывается';
+      subtitle = 'Платежа не хватает';
     } else if (_freedomMonth != null) {
       subtitle = 'Свобода ${_monthNamesLower[_freedomMonth!.month - 1]} ${_freedomMonth!.year}';
     } else {
-      subtitle = '$_debtCount ${_debtCount == 1 ? 'долг' : 'долга'} в работе';
+      subtitle = '$_debtCount в работе';
     }
 
+    return _entryCard(
+      cs: cs,
+      accent: accent,
+      icon: hasDebts ? Icons.credit_card : Icons.credit_card_off_outlined,
+      title: 'Долги',
+      value: hasDebts ? '${_money(_debtTotal)} ₽' : '—',
+      subtitle: subtitle,
+      onTap: _openDebts,
+    );
+  }
+
+  Widget _buildGoalsEntry(ColorScheme cs) {
+    final hasGoals = _goalCount > 0;
+    final g = _nearestGoal;
+    final accent = g != null ? goalColorFor(g.colorHex) : cs.secondary;
+
+    String subtitle;
+    if (!hasGoals) {
+      subtitle = 'Создай копилку';
+    } else if (g != null) {
+      final p = g.targetAmount > 0 ? (_nearestSaved / g.targetAmount * 100).round() : 0;
+      subtitle = '${g.name} · $p%';
+    } else {
+      subtitle = 'Все цели достигнуты';
+    }
+
+    return _entryCard(
+      cs: cs,
+      accent: accent,
+      icon: g != null ? goalIconFor(g.iconKey) : Icons.savings_outlined,
+      title: 'Цели',
+      value: hasGoals ? '${_money(_goalSavedTotal)} ₽' : '—',
+      subtitle: subtitle,
+      onTap: _openGoals,
+    );
+  }
+
+  Widget _entryCard({
+    required ColorScheme cs,
+    required Color accent,
+    required IconData icon,
+    required String title,
+    required String value,
+    required String subtitle,
+    required VoidCallback onTap,
+  }) {
     return Material(
       color: Colors.transparent,
       child: InkWell(
-        onTap: _openDebts,
+        onTap: onTap,
         borderRadius: BorderRadius.circular(20),
         child: Container(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
             gradient: LinearGradient(
               colors: [accent.withOpacity(0.14), cs.surfaceVariant],
@@ -579,42 +690,40 @@ class BudgetScreenState extends State<BudgetScreen> {
             borderRadius: BorderRadius.circular(20),
             border: Border.all(color: accent.withOpacity(0.35)),
           ),
-          child: Row(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Container(
-                width: 44, height: 44,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: accent.withOpacity(0.16),
-                  borderRadius: BorderRadius.circular(13),
-                ),
-                child: Icon(
-                  hasDebts ? Icons.credit_card : Icons.credit_card_off_outlined,
-                  color: accent,
-                  size: 22,
-                ),
+              Row(
+                children: [
+                  Container(
+                    width: 36, height: 36,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: accent.withOpacity(0.16),
+                      borderRadius: BorderRadius.circular(11),
+                    ),
+                    child: Icon(icon, color: accent, size: 19),
+                  ),
+                  const Spacer(),
+                  Icon(Icons.chevron_right, color: cs.onSurfaceVariant, size: 18),
+                ],
               ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('Долги',
-                        style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: cs.onSurface, height: 1.2)),
-                    const SizedBox(height: 3),
-                    Text(subtitle,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant, height: 1.3)),
-                  ],
-                ),
+              const SizedBox(height: 10),
+              Text(title,
+                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: cs.onSurface, height: 1.2)),
+              const SizedBox(height: 4),
+              Text(value,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: accent, height: 1.15)),
+              const SizedBox(height: 4),
+              SizedBox(
+                height: 30,
+                child: Text(subtitle,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant, height: 1.3)),
               ),
-              const SizedBox(width: 10),
-              if (hasDebts)
-                Text('${_money(_debtTotal)} ₽',
-                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: accent, height: 1.2)),
-              const SizedBox(width: 4),
-              Icon(Icons.chevron_right, color: cs.onSurfaceVariant, size: 22),
             ],
           ),
         ),
@@ -905,8 +1014,6 @@ class BudgetScreenState extends State<BudgetScreen> {
       ],
     );
   }
-
-  // ==================== ДАШБОРД ====================
 
   Widget _buildDashboard(ColorScheme cs) {
     final income = _incomes;
@@ -1422,8 +1529,6 @@ class BudgetScreenState extends State<BudgetScreen> {
       ],
     );
   }
-
-  // ==================== ОПЕРАЦИИ ====================
 
   _TxMeta _txMeta(Transaction t, ColorScheme cs) {
     if (t.type == 'transfer') {
