@@ -1,6 +1,7 @@
 class Transaction {
   final String id;
-  final String type; // 'expense' | 'income' | 'transfer'
+  // 'expense' | 'income' | 'transfer' | 'debt_payment' | 'goal_deposit' | 'goal_withdraw'
+  final String type;
   final double amount;
   final String categoryId;
   final String comment;
@@ -10,10 +11,14 @@ class Transaction {
   final int updatedAt;
   final String? updatedBy;
   final int? deletedAt;
-  
-  // НОВОЕ: банки
+
+  // Банки
   final String? bankId;    // Откуда (для transfer) или для какого банка (income/expense)
   final String? toBankId;  // Куда (только для transfer)
+
+  // НОВОЕ: долги и цели
+  final String? debtId;    // для debt_payment
+  final String? goalId;    // для goal_deposit / goal_withdraw
 
   Transaction({
     required this.id,
@@ -29,8 +34,25 @@ class Transaction {
     this.deletedAt,
     this.bankId,
     this.toBankId,
+    this.debtId,
+    this.goalId,
   })  : createdAt = createdAt ?? DateTime.now(),
         updatedAt = updatedAt ?? DateTime.now().millisecondsSinceEpoch;
+
+  bool get isDebtPayment => type == 'debt_payment';
+  bool get isGoalDeposit => type == 'goal_deposit';
+  bool get isGoalWithdraw => type == 'goal_withdraw';
+
+  /// Уходит из банка (уменьшает баланс)
+  bool get isOutflow =>
+      type == 'expense' || type == 'debt_payment' || type == 'goal_deposit';
+
+  /// Приходит в банк (увеличивает баланс)
+  bool get isInflow => type == 'income' || type == 'goal_withdraw';
+
+  /// Свободная трата дня: только обычные расходы.
+  /// Платежи по долгам, взносы в цели и переводы — не траты дня.
+  bool get isFreeSpending => type == 'expense';
 
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -46,6 +68,8 @@ class Transaction {
         'deletedAt': deletedAt,
         'bankId': bankId,
         'toBankId': toBankId,
+        'debtId': debtId,
+        'goalId': goalId,
       };
 
   factory Transaction.fromJson(Map<String, dynamic> json) {
@@ -71,6 +95,8 @@ class Transaction {
               : null),
       bankId: json['bankId'] as String?,
       toBankId: json['toBankId'] as String?,
+      debtId: json['debtId']?.toString(),
+      goalId: json['goalId']?.toString(),
     );
   }
 
@@ -86,8 +112,12 @@ class Transaction {
     int? deletedAt,
     String? bankId,
     String? toBankId,
+    String? debtId,
+    String? goalId,
     bool clearBankId = false,
     bool clearToBankId = false,
+    bool clearDebtId = false,
+    bool clearGoalId = false,
   }) {
     return Transaction(
       id: id,
@@ -103,6 +133,8 @@ class Transaction {
       deletedAt: deletedAt ?? this.deletedAt,
       bankId: clearBankId ? null : (bankId ?? this.bankId),
       toBankId: clearToBankId ? null : (toBankId ?? this.toBankId),
+      debtId: clearDebtId ? null : (debtId ?? this.debtId),
+      goalId: clearGoalId ? null : (goalId ?? this.goalId),
     );
   }
 }
