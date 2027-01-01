@@ -18,6 +18,9 @@ import '../models/bank.dart';
 import '../models/recurring_payment.dart';
 import '../models/purchase_template.dart';
 import '../models/purchase_history_entry.dart';
+import '../models/debt.dart';
+import '../models/goal.dart';
+import '../models/income_source.dart';
 import 'storage_service.dart';
 import 'debug_log_service.dart';
 import 'widget_service.dart';
@@ -551,6 +554,11 @@ class SyncService {
     _mergeList<PurchaseTemplate>(data, 'purchaseTemplates', localItems: storage.purchaseTemplates, fromJson: (j) => PurchaseTemplate.fromJson(j), toJson: (i) => i.toJson(), getUpdatedAt: (i) => i.updatedAt, onMerged: (items) => storage.purchaseTemplates = items);
     _mergeList<RecurringPayment>(data, 'recurringPayments', localItems: storage.recurringPayments, fromJson: (j) => RecurringPayment.fromJson(j), toJson: (i) => i.toJson(), getUpdatedAt: (i) => i.updatedAt, onMerged: (items) => storage.recurringPayments = items);
 
+    // НОВОЕ: долги, цели, график доходов
+    _mergeList<Debt>(data, 'debts', localItems: storage.debts, fromJson: (j) => Debt.fromJson(j), toJson: (i) => i.toJson(), getUpdatedAt: (i) => i.updatedAt, onMerged: (items) => storage.debts = items);
+    _mergeList<Goal>(data, 'goals', localItems: storage.goals, fromJson: (j) => Goal.fromJson(j), toJson: (i) => i.toJson(), getUpdatedAt: (i) => i.updatedAt, onMerged: (items) => storage.goals = items);
+    _mergeList<IncomeSource>(data, 'incomeSources', localItems: storage.incomeSources, fromJson: (j) => IncomeSource.fromJson(j), toJson: (i) => i.toJson(), getUpdatedAt: (i) => i.updatedAt, onMerged: (items) => storage.incomeSources = items);
+
     _replacePurchaseLists(data);
     _replacePurchaseCategories(data);
     _replaceTaskCategories(data);
@@ -559,6 +567,7 @@ class SyncService {
     _mergeBudgetCategories(data);
     _replaceHistory(data);
     _replaceBanks(data);
+    _mergePlannerSettings(data); // НОВОЕ
 
     final profiles = data['profiles'] as Map?;
     if (profiles != null && storage.myKey != null) {
@@ -676,6 +685,25 @@ class SyncService {
       }
       if (merged.isNotEmpty) storage.budgetCategories = merged.values.toList();
     } catch (e) {}
+  }
+
+  /// НОВОЕ: настройки планировщика мержатся по времени изменения,
+  /// чтобы изменение стратегии/минимума на одном телефоне
+  /// не перетиралось старым снапшотом с другого.
+  void _mergePlannerSettings(Map<String, dynamic> data) {
+    final raw = data['plannerSettings'];
+    if (raw == null) return;
+    try {
+      final remote = Map<String, dynamic>.from(raw as Map);
+      final remoteTs = (remote['updatedAt'] as num?)?.toInt() ?? 0;
+      final localTs = storage.plannerSettingsUpdatedAt;
+      if (remoteTs > localTs) {
+        storage.applyPlannerSettings(remote);
+        _log.info('Sync', 'plannerSettings применены (ts=$remoteTs)');
+      }
+    } catch (e, st) {
+      _log.error('Sync', 'merge plannerSettings FAILED', e, st);
+    }
   }
 
   void _replacePurchaseLists(Map<String, dynamic> data) {
