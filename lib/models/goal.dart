@@ -2,13 +2,13 @@
 class Goal {
   final int id;
   String name;
-  String iconKey; // ключ векторной иконки, не эмодзи
+  String iconKey;
   String colorHex;
   double targetAmount;
-  double startSaved; // остаток на момент ввода (если копилка уже была)
-  String? deadline; // 'YYYY-MM-DD'
-  double plannedMonthly; // плановый взнос (0 = считать от дедлайна)
-  int paymentDay; // день взноса
+  double startSaved;
+  String? deadline;
+  double plannedMonthly;
+  int paymentDay;
   bool archived;
   String? notes;
   int createdAt;
@@ -100,7 +100,7 @@ class Goal {
         archived: archived ?? this.archived,
         notes: notes ?? this.notes,
         createdAt: createdAt,
-        updatedAt: updatedAt ?? this.updatedBy != null ? updatedAt : this.updatedAt,
+        updatedAt: updatedAt ?? this.updatedAt,
         updatedBy: updatedBy ?? this.updatedBy,
         deletedAt: clearDeletedAt ? null : (deletedAt ?? this.deletedAt),
       );
