@@ -14,6 +14,9 @@ import '../models/bank.dart';
 import '../models/recurring_payment.dart';
 import '../models/purchase_template.dart';
 import '../models/purchase_history_entry.dart';
+import '../models/debt.dart';
+import '../models/goal.dart';
+import '../models/income_source.dart';
 
 class StorageService {
   late Box _box;
@@ -66,18 +69,39 @@ class StorageService {
   int get notificationTiming => (_box.get('notificationTiming') as num?)?.toInt() ?? 15;
   set notificationTiming(int v) => _box.put('notificationTiming', v);
 
-  // ===== НОВОЕ: КОШЕЛЁК (локальная настройка просмотра) =====
+  // ===== КОШЕЛЁК (локальная настройка просмотра) =====
   String? get walletDisplayBankId => _box.get('walletDisplayBankId') as String?;
   set walletDisplayBankId(String? v) => _box.put('walletDisplayBankId', v);
 
-  // ===== НОВОЕ: ПОГОДА / ВИДЖЕТ ЧАСОВ =====
+  // ===== НОВОЕ: ПЛАНИРОВЩИК (общие настройки пары) =====
+
+  /// Дневной минимум «ниже не опускаемся»
+  double get dailyMinimum => (_box.get('dailyMinimum') as num?)?.toDouble() ?? 500.0;
+  set dailyMinimum(double v) => _box.put('dailyMinimum', v);
+
+  /// Стратегия погашения: 'avalanche' | 'snowball'
+  String get debtStrategy => _box.get('debtStrategy', defaultValue: 'avalanche') as String;
+  set debtStrategy(String v) => _box.put('debtStrategy', v);
+
+  /// Сколько добавляем сверх минимальных платежей каждый месяц
+  double get debtExtraMonthly => (_box.get('debtExtraMonthly') as num?)?.toDouble() ?? 0.0;
+  set debtExtraMonthly(double v) => _box.put('debtExtraMonthly', v);
+
+  /// Чей график задаёт границы горизонта (по умолчанию — жены)
+  String? get incomeAnchorPartnerId => _box.get('incomeAnchorPartnerId') as String?;
+  set incomeAnchorPartnerId(String? v) => _box.put('incomeAnchorPartnerId', v);
+
+  /// Куда по умолчанию направляем свободные деньги: 'debts' | 'goals' | 'limit'
+  String get freeMoneyDefault => _box.get('freeMoneyDefault', defaultValue: 'debts') as String;
+  set freeMoneyDefault(String v) => _box.put('freeMoneyDefault', v);
+
+  // ===== ПОГОДА / ВИДЖЕТ ЧАСОВ =====
   String get weatherCity => _box.get('weatherCity', defaultValue: '') as String;
   set weatherCity(String v) => _box.put('weatherCity', v);
 
   bool get weatherAutoGeo => _box.get('weatherAutoGeo', defaultValue: false) as bool;
   set weatherAutoGeo(bool v) => _box.put('weatherAutoGeo', v);
 
-  // Кэш погоды (пишет WeatherService, читает WidgetService)
   String get cachedWeatherTemp => _box.get('wx_temp', defaultValue: '--°') as String;
   String get cachedWeatherCond => _box.get('wx_cond', defaultValue: '') as String;
   String get cachedWeatherCity => _box.get('wx_city', defaultValue: '') as String;
@@ -328,6 +352,96 @@ class StorageService {
   }
   set purchaseHistory(List<PurchaseHistoryEntry> v) => _box.put('purchaseHistory', v.map((e) => e.toJson()).toList());
 
+  // ===== НОВОЕ: ДОЛГИ / ЦЕЛИ / ГРАФИК ДОХОДОВ =====
+
+  List<Debt> get debts {
+    final raw = _box.get('debts');
+    if (raw == null) return [];
+    return (raw as List).map((e) => Debt.fromJson(Map<String, dynamic>.from(e as Map))).toList();
+  }
+  set debts(List<Debt> v) => _box.put('debts', v.map((e) => e.toJson()).toList());
+
+  List<Goal> get goals {
+    final raw = _box.get('goals');
+    if (raw == null) return [];
+    return (raw as List).map((e) => Goal.fromJson(Map<String, dynamic>.from(e as Map))).toList();
+  }
+  set goals(List<Goal> v) => _box.put('goals', v.map((e) => e.toJson()).toList());
+
+  List<IncomeSource> get incomeSources {
+    final raw = _box.get('incomeSources');
+    if (raw == null) return [];
+    return (raw as List).map((e) => IncomeSource.fromJson(Map<String, dynamic>.from(e as Map))).toList();
+  }
+  set incomeSources(List<IncomeSource> v) => _box.put('incomeSources', v.map((e) => e.toJson()).toList());
+
+  // ===== АГРЕГАТОРЫ ДЛЯ ПЛАНИРОВЩИКА =====
+
+  String _monthKeyOf(DateTime d) =>
+      '${d.year}-${d.month < 10 ? '0${d.month}' : '${d.month}'}';
+
+  /// Платежи по долгу, сгруппированные по месяцам: 'YYYY-MM' -> сумма
+  Map<String, double> debtPaymentsByMonth(String debtId) {
+    final map = <String, double>{};
+    for (final t in transactions) {
+      if (t.type != 'debt_payment') continue;
+      if (t.debtId != debtId) continue;
+      final k = _monthKeyOf(t.date);
+      map[k] = (map[k] ?? 0) + t.amount;
+    }
+    return map;
+  }
+
+  /// Всего внесено в цель (депозиты минус изъятия) + стартовый остаток
+  double goalSavedAmount(Goal g) {
+    double sum = g.startSaved;
+    for (final t in transactions) {
+      if (t.goalId != g.id.toString()) continue;
+      if (t.type == 'goal_deposit') sum += t.amount;
+      if (t.type == 'goal_withdraw') sum -= t.amount;
+    }
+    return sum < 0 ? 0 : sum;
+  }
+
+  /// Баланс банка с учётом ВСЕХ типов транзакций.
+  /// Единый источник истины — экраны должны использовать его.
+  double bankBalance(String bankId) {
+    final b = banks.firstWhere(
+      (x) => x.id == bankId,
+      orElse: () => Bank(id: bankId, name: '?'),
+    );
+    double balance = b.initialBalance;
+    for (final t in transactions) {
+      if (t.type == 'transfer') {
+        if (t.bankId == bankId) balance -= t.amount;
+        if (t.toBankId == bankId) balance += t.amount;
+        continue;
+      }
+      if (t.bankId != bankId) continue;
+      if (t.isInflow) balance += t.amount;
+      if (t.isOutflow) balance -= t.amount;
+    }
+    return balance;
+  }
+
+  double get totalBanksBalance {
+    double sum = 0;
+    for (final b in banks) {
+      sum += bankBalance(b.id);
+    }
+    return sum;
+  }
+
+  /// Сумма всех копилок (отдельные счета, вне банков)
+  double get totalGoalsSaved {
+    double sum = 0;
+    for (final g in goals) {
+      if (g.archived) continue;
+      sum += goalSavedAmount(g);
+    }
+    return sum;
+  }
+
   Map<String, dynamic> snapshot() {
     return {
       'purchases': {for (final p in purchases) p.id.toString(): p.toJson()},
@@ -344,9 +458,46 @@ class StorageService {
       'recurringPayments': {for (final r in recurringPayments) r.id.toString(): r.toJson()},
       'purchaseTemplates': {for (final t in purchaseTemplates) t.id.toString(): t.toJson()},
       'purchaseHistory': purchaseHistory.map((e) => e.toJson()).toList(),
+      // НОВОЕ
+      'debts': {for (final d in debts) d.id.toString(): d.toJson()},
+      'goals': {for (final g in goals) g.id.toString(): g.toJson()},
+      'incomeSources': {for (final s in incomeSources) s.id.toString(): s.toJson()},
+      'plannerSettings': {
+        'dailyMinimum': dailyMinimum,
+        'debtStrategy': debtStrategy,
+        'debtExtraMonthly': debtExtraMonthly,
+        'incomeAnchorPartnerId': incomeAnchorPartnerId,
+        'freeMoneyDefault': freeMoneyDefault,
+        'updatedAt': (_box.get('plannerSettingsUpdatedAt') as num?)?.toInt() ?? 0,
+      },
       'tombstones': getAllTombstones(),
       'vectorClock': vectorClock,
     };
+  }
+
+  /// Отметить изменение настроек планировщика (для merge по времени)
+  void touchPlannerSettings() {
+    _box.put('plannerSettingsUpdatedAt', DateTime.now().millisecondsSinceEpoch);
+  }
+
+  int get plannerSettingsUpdatedAt =>
+      (_box.get('plannerSettingsUpdatedAt') as num?)?.toInt() ?? 0;
+
+  void applyPlannerSettings(Map<String, dynamic> json) {
+    if (json['dailyMinimum'] != null) {
+      _box.put('dailyMinimum', (json['dailyMinimum'] as num).toDouble());
+    }
+    if (json['debtStrategy'] != null) {
+      _box.put('debtStrategy', json['debtStrategy'] as String);
+    }
+    if (json['debtExtraMonthly'] != null) {
+      _box.put('debtExtraMonthly', (json['debtExtraMonthly'] as num).toDouble());
+    }
+    _box.put('incomeAnchorPartnerId', json['incomeAnchorPartnerId'] as String?);
+    if (json['freeMoneyDefault'] != null) {
+      _box.put('freeMoneyDefault', json['freeMoneyDefault'] as String);
+    }
+    _box.put('plannerSettingsUpdatedAt', (json['updatedAt'] as num?)?.toInt() ?? 0);
   }
 
   Future<void> clearAll() async {
