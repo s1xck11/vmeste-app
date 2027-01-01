@@ -5,9 +5,11 @@ import 'package:flutter/material.dart';
 import '../models/transaction.dart';
 import '../models/budget_category.dart';
 import '../models/bank.dart';
+import '../models/debt.dart';
 import '../services/storage_service.dart';
 import '../services/sync_service.dart';
 import '../services/theme_service.dart';
+import '../services/finance_planner.dart';
 import '../widgets/modern_app_bar.dart';
 import '../widgets/add_transaction_modal.dart';
 import '../widgets/add_income_modal.dart';
@@ -15,6 +17,8 @@ import '../widgets/add_transfer_modal.dart';
 import 'banks_editor_screen.dart';
 import 'recurring_payments_screen.dart';
 import 'budget_categories_editor_screen.dart';
+import 'debts_screen.dart';
+import 'debt_detail_screen.dart';
 
 class BudgetScreen extends StatefulWidget {
   final StorageService storage;
@@ -42,6 +46,21 @@ class BudgetScreenState extends State<BudgetScreen> {
   List<Bank> _banks = [];
   String? _displayBankId;
 
+  // Сводка по долгам для входной карточки
+  double _debtTotal = 0;
+  int _debtCount = 0;
+  DateTime? _freedomMonth;
+  bool _debtNever = false;
+
+  static const _monthNamesFull = [
+    'Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь',
+    'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'
+  ];
+  static const _monthNamesLower = [
+    'январь', 'февраль', 'март', 'апрель', 'май', 'июнь',
+    'июль', 'август', 'сентябрь', 'октябрь', 'ноябрь', 'декабрь'
+  ];
+
   @override
   void initState() {
     super.initState();
@@ -66,7 +85,44 @@ class BudgetScreenState extends State<BudgetScreen> {
         _displayBankId = null;
         widget.storage.walletDisplayBankId = null;
       }
+      _recomputeDebts();
     });
+  }
+
+  void _recomputeDebts() {
+    final now = DateTime.now();
+    final startMonth = FinancePlanner.monthStart(now);
+    final debts = widget.storage.debts.where((d) => !d.archived).toList();
+
+    final snaps = <DebtSnapshot>[];
+    for (final d in debts) {
+      final p = FinancePlanner.currentPrincipal(
+        d,
+        widget.storage.debtPaymentsByMonth(d.id.toString()),
+        now,
+      );
+      if (p > 0.01) snaps.add(DebtSnapshot(d, p));
+    }
+
+    _debtCount = snaps.length;
+    _debtTotal = snaps.fold(0.0, (s, e) => s + e.principal);
+
+    if (snaps.isEmpty) {
+      _freedomMonth = null;
+      _debtNever = false;
+      return;
+    }
+
+    final plan = FinancePlanner.buildPlan(
+      debts: snaps,
+      extra: widget.storage.debtExtraMonthly,
+      strategy: widget.storage.debtStrategy == 'snowball'
+          ? PayoffStrategy.snowball
+          : PayoffStrategy.avalanche,
+      startMonth: startMonth,
+    );
+    _freedomMonth = plan.freedomMonth;
+    _debtNever = plan.neverEnds;
   }
 
   Future<void> _refresh() async {
@@ -85,6 +141,10 @@ class BudgetScreenState extends State<BudgetScreen> {
   double get _incomes => _monthTransactions.where((t) => t.type == 'income').fold(0.0, (s, t) => s + t.amount);
   double get _expenses => _monthTransactions.where((t) => t.type == 'expense').fold(0.0, (s, t) => s + t.amount);
 
+  /// Единый источник истины: учитывает income/expense/transfer
+  /// и новые типы (debt_payment, goal_deposit, goal_withdraw).
+  double _bankBalance(String bankId) => widget.storage.bankBalance(bankId);
+
   double get _totalBanksBalance {
     double total = 0;
     for (final b in _banks) {
@@ -99,20 +159,6 @@ class BudgetScreenState extends State<BudgetScreen> {
     if (_displayBankId == null) return 'Общий баланс';
     final b = _banks.firstWhere((x) => x.id == _displayBankId, orElse: () => Bank(id: '', name: 'Банк'));
     return b.name;
-  }
-
-  double _bankBalance(String bankId) {
-    final b = _banks.firstWhere((x) => x.id == bankId, orElse: () => Bank(id: bankId, name: '?'));
-    double balance = b.initialBalance;
-    for (final t in _transactions) {
-      if (t.type == 'income' && t.bankId == bankId) balance += t.amount;
-      if (t.type == 'expense' && t.bankId == bankId) balance -= t.amount;
-      if (t.type == 'transfer') {
-        if (t.bankId == bankId) balance -= t.amount;
-        if (t.toBankId == bankId) balance += t.amount;
-      }
-    }
-    return balance;
   }
 
   Map<String, double> _breakdown() {
@@ -149,6 +195,20 @@ class BudgetScreenState extends State<BudgetScreen> {
     });
   }
 
+  // ==================== ФОРМАТ ====================
+
+  String _money(num v) {
+    final neg = v < 0;
+    final s = v.abs().round().toString();
+    final buf = StringBuffer();
+    for (int i = 0; i < s.length; i++) {
+      if (i > 0 && (s.length - i) % 3 == 0) buf.write(' ');
+      buf.write(s[i]);
+    }
+    return '${neg ? '−' : ''}$buf';
+  }
+
+  // ==================== ПУБЛИЧНЫЕ МЕТОДЫ ДЛЯ FAB ====================
   void openAddModal() => _openAddExpenseModal();
   void openAddIncomeModal() => _openAddIncomeModal();
   void openAddTransferModal() => _openAddTransferModal();
@@ -207,6 +267,29 @@ class BudgetScreenState extends State<BudgetScreen> {
   }
 
   void _openEditModal(Transaction t) {
+    // Новые типы редактируются в своих экранах
+    if (t.type == 'debt_payment') {
+      final id = t.debtId;
+      if (id == null) {
+        _openTransactionActions(t);
+        return;
+      }
+      Navigator.of(context).push(MaterialPageRoute(
+        builder: (_) => DebtDetailScreen(
+          storage: widget.storage,
+          sync: widget.sync,
+          debtId: id,
+          strategy: widget.storage.debtStrategy,
+          extra: widget.storage.debtExtraMonthly,
+        ),
+      )).then((_) => _load());
+      return;
+    }
+    if (t.type == 'goal_deposit' || t.type == 'goal_withdraw') {
+      _openTransactionActions(t);
+      return;
+    }
+
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -227,8 +310,14 @@ class BudgetScreenState extends State<BudgetScreen> {
             },
           );
         } else if (t.type == 'transfer') {
-          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Редактирование перевода пока не поддерживается')));
-          return const SizedBox.shrink();
+          return _TransferActionsSheet(
+            transaction: t,
+            banks: _banks,
+            onDelete: () {
+              Navigator.pop(context);
+              _deleteTransaction(t);
+            },
+          );
         } else {
           return AddTransactionModal(
             categories: _categories.where((c) => c.type == 'expense').toList(),
@@ -244,6 +333,111 @@ class BudgetScreenState extends State<BudgetScreen> {
             },
           );
         }
+      },
+    );
+  }
+
+  void _deleteTransaction(Transaction t) {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    widget.storage.addTombstone('transactions', t.id, now, widget.storage.myPartnerId ?? 'unknown');
+    final list = List<Transaction>.from(_transactions)..removeWhere((e) => e.id == t.id);
+    widget.storage.transactions = list;
+    _load();
+    widget.sync.schedulePush();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('Операция ${_money(t.amount)} ₽ удалена')),
+    );
+  }
+
+  void _openTransactionActions(Transaction t) {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) {
+        final cs = Theme.of(ctx).colorScheme;
+        final meta = _txMeta(t, cs);
+        final bank = t.bankId == null
+            ? null
+            : _banks.where((b) => b.id == t.bankId).toList();
+        final bankName = (bank == null || bank.isEmpty) ? null : bank.first.name;
+
+        return SafeArea(
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(24, 12, 24, 24),
+            decoration: BoxDecoration(
+              color: cs.surface,
+              borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Center(
+                  child: Container(
+                    width: 40, height: 4,
+                    decoration: BoxDecoration(
+                      color: cs.outline.withOpacity(0.5),
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 20),
+                Row(
+                  children: [
+                    Container(
+                      width: 46, height: 46,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: meta.color.withOpacity(0.14),
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: Icon(meta.icon, color: meta.color, size: 22),
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(meta.title,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: cs.onSurface, height: 1.25)),
+                          const SizedBox(height: 3),
+                          Text('${t.date.day}.${t.date.month}.${t.date.year}${bankName != null ? ' · $bankName' : ''}',
+                              style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant, height: 1.3)),
+                        ],
+                      ),
+                    ),
+                    Text('${meta.sign}${_money(t.amount)} ₽',
+                        style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: meta.color, height: 1.2)),
+                  ],
+                ),
+                if (t.comment.isNotEmpty) ...[
+                  const SizedBox(height: 16),
+                  Text(t.comment, style: TextStyle(fontSize: 14, color: cs.onSurface, height: 1.4)),
+                ],
+                const SizedBox(height: 20),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: () {
+                      Navigator.pop(ctx);
+                      _deleteTransaction(t);
+                    },
+                    icon: const Icon(Icons.delete_outline, size: 18),
+                    label: const Text('Удалить операцию'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: cs.error,
+                      side: BorderSide(color: cs.error),
+                      padding: const EdgeInsets.symmetric(vertical: 15),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
       },
     );
   }
@@ -266,16 +460,18 @@ class BudgetScreenState extends State<BudgetScreen> {
     )).then((_) => _load());
   }
 
+  void _openDebts() {
+    Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => DebtsScreen(storage: widget.storage, sync: widget.sync),
+    )).then((_) => _load());
+  }
+
   void _setDisplayBank(String? id) {
     setState(() => _displayBankId = id);
     widget.storage.walletDisplayBankId = id;
   }
 
-  String _monthName(int m) {
-    const names = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь',
-      'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'];
-    return names[m - 1];
-  }
+  String _monthName(int m) => _monthNamesFull[m - 1];
 
   @override
   Widget build(BuildContext context) {
@@ -300,7 +496,11 @@ class BudgetScreenState extends State<BudgetScreen> {
             padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
             child: Row(
               children: [
-                IconButton(onPressed: () => _changeMonth(-1), icon: Icon(Icons.chevron_left, color: cs.onSurface)),
+                IconButton(
+                  tooltip: 'Предыдущий месяц',
+                  onPressed: () => _changeMonth(-1),
+                  icon: Icon(Icons.chevron_left, color: cs.onSurface),
+                ),
                 Expanded(
                   child: Text('${_monthName(_currentMonth.month)} ${_currentMonth.year}',
                       textAlign: TextAlign.center,
@@ -308,7 +508,11 @@ class BudgetScreenState extends State<BudgetScreen> {
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: cs.onSurface, height: 1.2)),
                 ),
-                IconButton(onPressed: () => _changeMonth(1), icon: Icon(Icons.chevron_right, color: cs.onSurface)),
+                IconButton(
+                  tooltip: 'Следующий месяц',
+                  onPressed: () => _changeMonth(1),
+                  icon: Icon(Icons.chevron_right, color: cs.onSurface),
+                ),
               ],
             ),
           ),
@@ -324,6 +528,8 @@ class BudgetScreenState extends State<BudgetScreen> {
                   _buildTotalBalanceCard(cs),
                   const SizedBox(height: 16),
                   _buildBanksList(cs),
+                  const SizedBox(height: 16),
+                  _buildDebtsEntry(cs),
                   const SizedBox(height: 20),
                   _buildTabs(cs),
                   const SizedBox(height: 16),
@@ -336,6 +542,82 @@ class BudgetScreenState extends State<BudgetScreen> {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  // ==================== ВХОД В ДОЛГИ ====================
+
+  Widget _buildDebtsEntry(ColorScheme cs) {
+    final hasDebts = _debtCount > 0;
+    final accent = _debtNever ? cs.error : cs.primary;
+
+    String subtitle;
+    if (!hasDebts) {
+      subtitle = 'Долгов нет — можно добавить для расчёта';
+    } else if (_debtNever) {
+      subtitle = 'Платежа не хватает — долг не закрывается';
+    } else if (_freedomMonth != null) {
+      subtitle = 'Свобода ${_monthNamesLower[_freedomMonth!.month - 1]} ${_freedomMonth!.year}';
+    } else {
+      subtitle = '$_debtCount ${_debtCount == 1 ? 'долг' : 'долга'} в работе';
+    }
+
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: _openDebts,
+        borderRadius: BorderRadius.circular(20),
+        child: Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              colors: [accent.withOpacity(0.14), cs.surfaceVariant],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: accent.withOpacity(0.35)),
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 44, height: 44,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: accent.withOpacity(0.16),
+                  borderRadius: BorderRadius.circular(13),
+                ),
+                child: Icon(
+                  hasDebts ? Icons.credit_card : Icons.credit_card_off_outlined,
+                  color: accent,
+                  size: 22,
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Долги',
+                        style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: cs.onSurface, height: 1.2)),
+                    const SizedBox(height: 3),
+                    Text(subtitle,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant, height: 1.3)),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 10),
+              if (hasDebts)
+                Text('${_money(_debtTotal)} ₽',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: accent, height: 1.2)),
+              const SizedBox(width: 4),
+              Icon(Icons.chevron_right, color: cs.onSurfaceVariant, size: 22),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -561,6 +843,10 @@ class BudgetScreenState extends State<BudgetScreen> {
           final expense = bankTx.where((t) => t.type == 'expense' && t.bankId == b.id).fold(0.0, (s, t) => s + t.amount);
           final inTransfer = bankTx.where((t) => t.type == 'transfer' && t.toBankId == b.id).fold(0.0, (s, t) => s + t.amount);
           final outTransfer = bankTx.where((t) => t.type == 'transfer' && t.bankId == b.id).fold(0.0, (s, t) => s + t.amount);
+          final debtPay = bankTx.where((t) => t.type == 'debt_payment' && t.bankId == b.id).fold(0.0, (s, t) => s + t.amount);
+          final goalOut = bankTx.where((t) => t.type == 'goal_deposit' && t.bankId == b.id).fold(0.0, (s, t) => s + t.amount);
+          final goalIn = bankTx.where((t) => t.type == 'goal_withdraw' && t.bankId == b.id).fold(0.0, (s, t) => s + t.amount);
+
           return Container(
             margin: const EdgeInsets.only(bottom: 10),
             padding: const EdgeInsets.all(16),
@@ -590,6 +876,17 @@ class BudgetScreenState extends State<BudgetScreen> {
                     Expanded(child: _statChip('Перевод −', outTransfer, cs.tertiary, cs)),
                   ],
                 ),
+                if (debtPay > 0 || goalOut > 0 || goalIn > 0) ...[
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(child: _statChip('Долги', debtPay, cs.primary, cs)),
+                      Expanded(child: _statChip('В цели', goalOut, cs.secondary, cs)),
+                      Expanded(child: _statChip('Из целей', goalIn, cs.tertiary, cs)),
+                      const Expanded(child: SizedBox.shrink()),
+                    ],
+                  ),
+                ],
               ],
             ),
           );
@@ -1126,6 +1423,51 @@ class BudgetScreenState extends State<BudgetScreen> {
     );
   }
 
+  // ==================== ОПЕРАЦИИ ====================
+
+  _TxMeta _txMeta(Transaction t, ColorScheme cs) {
+    if (t.type == 'transfer') {
+      final bank = t.bankId != null ? _banks.where((b) => b.id == t.bankId).toList() : [];
+      final toBank = t.toBankId != null ? _banks.where((b) => b.id == t.toBankId).toList() : [];
+      final from = bank.isEmpty ? '?' : bank.first.name;
+      final to = toBank.isEmpty ? '?' : toBank.first.name;
+      return _TxMeta('Перевод: $from → $to', Icons.swap_horiz, cs.secondary, '');
+    }
+    if (t.type == 'debt_payment') {
+      final d = widget.storage.debts.where((x) => x.id.toString() == t.debtId).toList();
+      final name = d.isEmpty ? 'долг' : d.first.name;
+      return _TxMeta(
+        t.bankId == null ? 'Корректировка: $name' : 'Платёж по долгу: $name',
+        t.bankId == null ? Icons.tune : Icons.credit_card,
+        cs.primary,
+        '−',
+      );
+    }
+    if (t.type == 'goal_deposit') {
+      final g = widget.storage.goals.where((x) => x.id.toString() == t.goalId).toList();
+      final name = g.isEmpty ? 'цель' : g.first.name;
+      return _TxMeta('В цель: $name', Icons.savings_outlined, cs.secondary, '−');
+    }
+    if (t.type == 'goal_withdraw') {
+      final g = widget.storage.goals.where((x) => x.id.toString() == t.goalId).toList();
+      final name = g.isEmpty ? 'цель' : g.first.name;
+      return _TxMeta('Из цели: $name', Icons.savings_outlined, cs.tertiary, '+');
+    }
+
+    final cat = _categories.firstWhere(
+      (c) => c.id == t.categoryId,
+      orElse: () => BudgetCategory(id: t.categoryId, name: 'Другое', emoji: '📦', type: t.type),
+    );
+    final isIncome = t.type == 'income';
+    return _TxMeta(
+      t.comment.isEmpty ? cat.name : t.comment,
+      null,
+      isIncome ? cs.tertiary : cs.error,
+      isIncome ? '+' : '−',
+      emoji: cat.emoji,
+    );
+  }
+
   Widget _buildTransactions(ColorScheme cs) {
     final list = List<Transaction>.from(_monthTransactions)..sort((a, b) => b.date.compareTo(a.date));
     if (list.isEmpty) {
@@ -1145,15 +1487,11 @@ class BudgetScreenState extends State<BudgetScreen> {
     }
     return Column(
       children: list.map((t) {
-        final cat = _categories.firstWhere(
-          (c) => c.id == t.categoryId,
-          orElse: () => BudgetCategory(id: t.categoryId, name: 'Другое', emoji: '📦', type: t.type),
-        );
-        final isExpense = t.type == 'expense';
-        final isIncome = t.type == 'income';
-        final isTransfer = t.type == 'transfer';
-        final bank = t.bankId != null ? _banks.firstWhere((b) => b.id == t.bankId, orElse: () => Bank(id: t.bankId!, name: 'Банк')) : null;
-        final toBank = t.toBankId != null ? _banks.firstWhere((b) => b.id == t.toBankId, orElse: () => Bank(id: t.toBankId!, name: 'Банк')) : null;
+        final meta = _txMeta(t, cs);
+        final bank = t.bankId != null ? _banks.where((b) => b.id == t.bankId).toList() : [];
+        final bankName = bank.isEmpty ? null : bank.first.name;
+        final showBank = t.type != 'transfer' && bankName != null;
+
         return Padding(
           padding: const EdgeInsets.only(bottom: 10),
           child: Material(
@@ -1169,25 +1507,25 @@ class BudgetScreenState extends State<BudgetScreen> {
                     Container(
                       width: 44, height: 44, alignment: Alignment.center,
                       decoration: BoxDecoration(
-                        color: isTransfer ? cs.secondary.withOpacity(0.1) : (isIncome ? cs.tertiary.withOpacity(0.1) : cs.primary.withOpacity(0.1)),
+                        color: meta.color.withOpacity(0.12),
                         borderRadius: BorderRadius.circular(12),
                       ),
-                      child: Text(isTransfer ? '🔄' : cat.emoji, style: const TextStyle(fontSize: 20, height: 1.0)),
+                      child: meta.icon != null
+                          ? Icon(meta.icon, size: 21, color: meta.color)
+                          : Text(meta.emoji ?? '📦', style: const TextStyle(fontSize: 20, height: 1.0)),
                     ),
                     const SizedBox(width: 12),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            isTransfer ? 'Перевод: ${bank?.name} → ${toBank?.name}' : (t.comment.isEmpty ? cat.name : t.comment),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: cs.onSurface, height: 1.2),
-                          ),
+                          Text(meta.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: cs.onSurface, height: 1.2)),
                           const SizedBox(height: 4),
                           Text(
-                            '${t.date.day}.${t.date.month}.${t.date.year}${!isTransfer && bank != null ? " · ${bank.name}" : ""}',
+                            '${t.date.day}.${t.date.month}.${t.date.year}${showBank ? ' · $bankName' : ''}',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant, height: 1.2),
@@ -1196,11 +1534,9 @@ class BudgetScreenState extends State<BudgetScreen> {
                       ),
                     ),
                     const SizedBox(width: 8),
-                    Text(
-                      '${isExpense ? '−' : (isIncome ? '+' : '')}${t.amount.toStringAsFixed(0)} ₽',
-                      maxLines: 1,
-                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, height: 1.2, color: isExpense ? cs.error : (isIncome ? cs.tertiary : cs.onSurfaceVariant)),
-                    ),
+                    Text('${meta.sign}${t.amount.abs().toStringAsFixed(0)} ₽',
+                        maxLines: 1,
+                        style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, height: 1.2, color: meta.color)),
                   ],
                 ),
               ),
@@ -1247,6 +1583,109 @@ class BudgetScreenState extends State<BudgetScreen> {
             Text('${c.monthlyLimit.toStringAsFixed(0)} ₽/мес', maxLines: 1, style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant, fontWeight: FontWeight.w600, height: 1.2)),
           ],
         ],
+      ),
+    );
+  }
+}
+
+class _TxMeta {
+  final String title;
+  final IconData? icon;
+  final Color color;
+  final String sign;
+  final String? emoji;
+  const _TxMeta(this.title, this.icon, this.color, this.sign, {this.emoji});
+}
+
+class _TransferActionsSheet extends StatelessWidget {
+  final Transaction transaction;
+  final List<Bank> banks;
+  final VoidCallback onDelete;
+
+  const _TransferActionsSheet({
+    required this.transaction,
+    required this.banks,
+    required this.onDelete,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final from = banks.where((b) => b.id == transaction.bankId).toList();
+    final to = banks.where((b) => b.id == transaction.toBankId).toList();
+
+    return SafeArea(
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(24, 12, 24, 24),
+        decoration: BoxDecoration(
+          color: cs.surface,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Center(
+              child: Container(
+                width: 40, height: 4,
+                decoration: BoxDecoration(color: cs.outline.withOpacity(0.5), borderRadius: BorderRadius.circular(2)),
+              ),
+            ),
+            const SizedBox(height: 20),
+            Row(
+              children: [
+                Container(
+                  width: 46, height: 46,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: cs.secondary.withOpacity(0.14),
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Icon(Icons.swap_horiz, color: cs.secondary, size: 24),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Перевод',
+                          style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: cs.onSurface, height: 1.2)),
+                      const SizedBox(height: 3),
+                      Text(
+                        '${from.isEmpty ? '?' : from.first.name} → ${to.isEmpty ? '?' : to.first.name}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant, height: 1.3),
+                      ),
+                    ],
+                  ),
+                ),
+                Text('${transaction.amount.toStringAsFixed(0)} ₽',
+                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: cs.onSurface, height: 1.2)),
+              ],
+            ),
+            const SizedBox(height: 16),
+            Text(
+              'Редактирование перевода не поддерживается — удали и создай заново.',
+              style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant, height: 1.4),
+            ),
+            const SizedBox(height: 18),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: onDelete,
+                icon: const Icon(Icons.delete_outline, size: 18),
+                label: const Text('Удалить перевод'),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: cs.error,
+                  side: BorderSide(color: cs.error),
+                  padding: const EdgeInsets.symmetric(vertical: 15),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
